@@ -17,6 +17,7 @@ import {
   TableHead,
   TableRow,
   TablePagination,
+  TableSortLabel,
   Chip,
   IconButton,
   Dialog,
@@ -32,7 +33,6 @@ import {
   Tooltip,
   Switch,
   FormControlLabel,
-  Divider,
   useTheme,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
@@ -40,10 +40,21 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import UndoIcon from '@mui/icons-material/Undo';
 import BoltIcon from '@mui/icons-material/Bolt';
+import ReplayIcon from '@mui/icons-material/Replay';
 import { useFinance } from '../context/FinanceContext';
 import { formatRupiah, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../utils/formatters';
 import { getCategoryStyle } from '../utils/categoryColors';
 import ConfirmDeleteDialog from './ConfirmDeleteDialog';
+
+const INITIAL_COL_FILTERS = {
+  date: '',
+  title: '',
+  category: 'all',
+  wallet: 'all',
+  recordedBy: 'all',
+  minAmount: '',
+  maxAmount: '',
+};
 
 export default function TransactionsView() {
   const theme = useTheme();
@@ -58,9 +69,18 @@ export default function TransactionsView() {
     restoreTransaction,
   } = useFinance();
 
+  // Filter global & jenis
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('all');
-  const [filterWallet, setFilterWallet] = useState('all');
+
+  // Filter per kolom tabel
+  const [colFilters, setColFilters] = useState(INITIAL_COL_FILTERS);
+
+  // Sorting kolom
+  const [orderBy, setOrderBy] = useState('date');
+  const [order, setOrder] = useState('desc');
+
+  // Pagination
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(15);
 
@@ -86,21 +106,145 @@ export default function TransactionsView() {
   const [undoOpen, setUndoOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
 
+  // Opsi unik dinamis untuk dropdown filter kolom
+  const uniqueCategories = useMemo(() => {
+    const set = new Set([...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES, 'Mutasi Dompet']);
+    transactions.forEach((t) => {
+      if (t.category) set.add(t.category);
+    });
+    return Array.from(set).sort();
+  }, [transactions]);
+
+  const uniqueWallets = useMemo(() => {
+    const set = new Set(wallets.map((w) => w.name));
+    transactions.forEach((t) => {
+      if (t.wallet_name) set.add(t.wallet_name);
+      if (t.to_wallet_name) set.add(t.to_wallet_name);
+    });
+    return Array.from(set).sort();
+  }, [wallets, transactions]);
+
+  const uniqueRecorders = useMemo(() => {
+    const set = new Set();
+    transactions.forEach((t) => {
+      if (t.recorded_by) set.add(t.recorded_by);
+    });
+    return Array.from(set).sort();
+  }, [transactions]);
+
+  const updateColFilter = (key, value) => {
+    setColFilters((prev) => ({ ...prev, [key]: value }));
+    setPage(0);
+  };
+
+  const hasActiveFilter = useMemo(() => {
+    return (
+      search.trim() !== '' ||
+      filterType !== 'all' ||
+      colFilters.date.trim() !== '' ||
+      colFilters.title.trim() !== '' ||
+      colFilters.category !== 'all' ||
+      colFilters.wallet !== 'all' ||
+      colFilters.recordedBy !== 'all' ||
+      colFilters.minAmount !== '' ||
+      colFilters.maxAmount !== ''
+    );
+  }, [search, filterType, colFilters]);
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setFilterType('all');
+    setColFilters(INITIAL_COL_FILTERS);
+    setPage(0);
+  };
+
+  const handleRequestSort = (property) => {
+    const isAsc = orderBy === property && order === 'asc';
+    setOrder(isAsc ? 'desc' : 'asc');
+    setOrderBy(property);
+  };
+
+  // Proses Filter + Sorting
   const filtered = useMemo(() => {
-    return transactions.filter((t) => {
+    const minAmt = colFilters.minAmount !== '' ? Number(colFilters.minAmount) : null;
+    const maxAmt = colFilters.maxAmount !== '' ? Number(colFilters.maxAmount) : null;
+    const qGlobal = search.trim().toLowerCase();
+    const qDate = colFilters.date.trim().toLowerCase();
+    const qTitle = colFilters.title.trim().toLowerCase();
+
+    const rows = transactions.filter((t) => {
       if (filterType !== 'all' && t.type !== filterType) return false;
-      if (filterWallet !== 'all' && t.wallet_name !== filterWallet) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        return (
-          t.title?.toLowerCase().includes(q) ||
-          t.category?.toLowerCase().includes(q) ||
-          t.notes?.toLowerCase().includes(q)
-        );
+
+      if (qGlobal) {
+        const hit =
+          t.title?.toLowerCase().includes(qGlobal) ||
+          t.category?.toLowerCase().includes(qGlobal) ||
+          t.notes?.toLowerCase().includes(qGlobal) ||
+          t.wallet_name?.toLowerCase().includes(qGlobal) ||
+          t.date?.toLowerCase().includes(qGlobal);
+        if (!hit) return false;
       }
+
+      if (qDate && !(t.date || '').toLowerCase().includes(qDate)) return false;
+
+      if (qTitle) {
+        const hitTitle =
+          (t.title || '').toLowerCase().includes(qTitle) ||
+          (t.notes || '').toLowerCase().includes(qTitle);
+        if (!hitTitle) return false;
+      }
+
+      if (colFilters.category !== 'all' && t.category !== colFilters.category) return false;
+
+      if (
+        colFilters.wallet !== 'all' &&
+        t.wallet_name !== colFilters.wallet &&
+        t.to_wallet_name !== colFilters.wallet
+      ) {
+        return false;
+      }
+
+      if (colFilters.recordedBy !== 'all' && t.recorded_by !== colFilters.recordedBy) return false;
+
+      const amt = Number(t.amount) || 0;
+      if (minAmt !== null && amt < minAmt) return false;
+      if (maxAmt !== null && amt > maxAmt) return false;
+
       return true;
     });
-  }, [transactions, search, filterType, filterWallet]);
+
+    // Sorting
+    rows.sort((a, b) => {
+      let cmp = 0;
+      if (orderBy === 'amount') {
+        cmp = (Number(a.amount) || 0) - (Number(b.amount) || 0);
+      } else if (orderBy === 'date') {
+        cmp = (a.date || '').localeCompare(b.date || '');
+      } else if (orderBy === 'title') {
+        cmp = (a.title || '').localeCompare(b.title || '');
+      } else if (orderBy === 'category') {
+        cmp = (a.category || '').localeCompare(b.category || '');
+      } else if (orderBy === 'wallet_name') {
+        cmp = (a.wallet_name || '').localeCompare(b.wallet_name || '');
+      } else if (orderBy === 'recorded_by') {
+        cmp = (a.recorded_by || '').localeCompare(b.recorded_by || '');
+      }
+      return order === 'asc' ? cmp : -cmp;
+    });
+
+    return rows;
+  }, [transactions, search, filterType, colFilters, orderBy, order]);
+
+  // Ringkasan total otomatis dari hasil filter
+  const filteredSummary = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    filtered.forEach((t) => {
+      if (t.type === 'income') income += Number(t.amount) || 0;
+      if (t.type === 'expense') expense += Number(t.amount) || 0;
+    });
+    return { income, expense, net: income - expense };
+  }, [filtered]);
 
   const handleOpenAdd = (prefill = null) => {
     setEditingId(null);
@@ -141,7 +285,6 @@ export default function TransactionsView() {
   const handleSave = async () => {
     if (!form.title || !form.amount) return;
 
-    // Mode Split Payment (2 Dompet sekaligus untuk Pengeluaran baru)
     if (!editingId && form.type === 'expense' && useSplit && Number(form.amount_2) > 0) {
       const splitNote = form.notes
         ? `[Split: ${form.wallet_name} + ${form.wallet_name_2}] ${form.notes}`
@@ -225,6 +368,11 @@ export default function TransactionsView() {
     return base;
   }, [form.type, form.category]);
 
+  const compactInputSx = {
+    '& .MuiInputBase-input': { fontSize: 12, py: 0.65, px: 1 },
+    '& .MuiSelect-select': { fontSize: 12, py: 0.65, px: 1 },
+  };
+
   return (
     <Stack spacing={2.5}>
       <Stack
@@ -236,7 +384,8 @@ export default function TransactionsView() {
         <Box>
           <Typography variant="h5">Buku Kas & Transaksi</Typography>
           <Typography variant="body2" color="text.secondary">
-            {filtered.length.toLocaleString('id-ID')} transaksi ditemukan
+            Menampilkan <strong>{filtered.length.toLocaleString('id-ID')}</strong> dari{' '}
+            {transactions.length.toLocaleString('id-ID')} transaksi
           </Typography>
         </Box>
         <Button variant="contained" startIcon={<AddIcon fontSize="small" />} onClick={() => handleOpenAdd()}>
@@ -244,9 +393,9 @@ export default function TransactionsView() {
         </Button>
       </Stack>
 
-      {/* Fitur 5: Template Transaksi Rutin 1-Klik */}
+      {/* Template Transaksi Rutin 1-Klik */}
       <Card>
-        <CardContent sx={{ py: 1.6, px: 2.2, '&:last-child': { pb: 1.6 } }}>
+        <CardContent sx={{ py: 1.5, px: 2.2, '&:last-child': { pb: 1.5 } }}>
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
             <Stack direction="row" spacing={0.5} alignItems="center" mr={0.5}>
               <BoltIcon sx={{ fontSize: 16, color: 'primary.main' }} />
@@ -277,12 +426,13 @@ export default function TransactionsView() {
 
       <Card>
         <CardContent sx={{ p: 2.5 }}>
-          <Grid container spacing={1.5} mb={2.5}>
-            <Grid size={{ xs: 12, sm: 5 }}>
+          {/* Toolbar Pencarian Cepat, Filter Jenis & Ringkasan Hasil Filter */}
+          <Grid container spacing={1.5} alignItems="center" mb={2}>
+            <Grid size={{ xs: 12, md: 5 }}>
               <TextField
                 fullWidth
                 size="small"
-                label="Cari transaksi, kategori, atau catatan..."
+                label="Pencarian cepat semua kolom..."
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -290,12 +440,12 @@ export default function TransactionsView() {
                 }}
               />
             </Grid>
-            <Grid size={{ xs: 6, sm: 3.5 }}>
+            <Grid size={{ xs: 8, md: 3 }}>
               <FormControl fullWidth size="small">
-                <InputLabel>Jenis</InputLabel>
+                <InputLabel>Jenis Transaksi</InputLabel>
                 <Select
                   value={filterType}
-                  label="Jenis"
+                  label="Jenis Transaksi"
                   onChange={(e) => {
                     setFilterType(e.target.value);
                     setPage(0);
@@ -308,117 +458,323 @@ export default function TransactionsView() {
                 </Select>
               </FormControl>
             </Grid>
-            <Grid size={{ xs: 6, sm: 3.5 }}>
-              <FormControl fullWidth size="small">
-                <InputLabel>Dompet</InputLabel>
-                <Select
-                  value={filterWallet}
-                  label="Dompet"
-                  onChange={(e) => {
-                    setFilterWallet(e.target.value);
-                    setPage(0);
-                  }}
-                >
-                  <MenuItem value="all">Semua Dompet</MenuItem>
-                  {wallets.map((w) => (
-                    <MenuItem key={w.id} value={w.name}>
-                      {w.name}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+            <Grid size={{ xs: 4, md: 4 }} sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <Button
+                size="small"
+                variant={hasActiveFilter ? 'contained' : 'outlined'}
+                color={hasActiveFilter ? 'warning' : 'inherit'}
+                startIcon={<ReplayIcon sx={{ fontSize: 15 }} />}
+                disabled={!hasActiveFilter}
+                onClick={handleResetFilters}
+              >
+                Reset Filter
+              </Button>
             </Grid>
           </Grid>
+
+          {/* Ringkasan Subtotal Dinamis sesuai Filter Aktif */}
+          <Stack
+            direction="row"
+            spacing={1}
+            flexWrap="wrap"
+            useFlexGap
+            mb={2}
+            sx={{
+              p: 1.2,
+              borderRadius: 2,
+              bgcolor: isDark ? 'rgba(255,255,255,0.03)' : '#f8fafc',
+              border: '1px solid',
+              borderColor: 'divider',
+            }}
+          >
+            <Chip
+              size="small"
+              label={`Masuk: ${formatRupiah(filteredSummary.income)}`}
+              color="success"
+              variant="outlined"
+              className="font-mono-num"
+              sx={{ fontSize: 11.5 }}
+            />
+            <Chip
+              size="small"
+              label={`Keluar: ${formatRupiah(filteredSummary.expense)}`}
+              color="error"
+              variant="outlined"
+              className="font-mono-num"
+              sx={{ fontSize: 11.5 }}
+            />
+            <Chip
+              size="small"
+              label={`Selisih: ${formatRupiah(filteredSummary.net)}`}
+              color={filteredSummary.net >= 0 ? 'secondary' : 'error'}
+              variant="outlined"
+              className="font-mono-num"
+              sx={{ fontSize: 11.5 }}
+            />
+          </Stack>
 
           <TableContainer>
             <Table size="small">
               <TableHead>
+                {/* Baris 1: Header Kolom + Sortable */}
                 <TableRow>
-                  <TableCell>Tanggal</TableCell>
-                  <TableCell>Transaksi</TableCell>
-                  <TableCell>Kategori</TableCell>
-                  <TableCell>Dompet</TableCell>
-                  <TableCell>Pencatat</TableCell>
-                  <TableCell align="right">Nominal</TableCell>
-                  <TableCell align="center">Aksi</TableCell>
+                  <TableCell sx={{ minWidth: 120 }}>
+                    <TableSortLabel
+                      active={orderBy === 'date'}
+                      direction={orderBy === 'date' ? order : 'desc'}
+                      onClick={() => handleRequestSort('date')}
+                    >
+                      Tanggal
+                    </TableSortLabel>
+                  </TableCell>
+                  <TableCell sx={{ minWidth: 180 }}>
+                    <TableSortLabel
+                      active={orderBy === 'title'}
+                      direction={orderBy === 'title' ? order : 'asc'}
+                      onClick={() => handleRequestSort('title')}
+                    >
+                      Transaksi
+                    </TableSortLabel>
+                  </TableCell>
+                  <TableCell sx={{ minWidth: 150 }}>
+                    <TableSortLabel
+                      active={orderBy === 'category'}
+                      direction={orderBy === 'category' ? order : 'asc'}
+                      onClick={() => handleRequestSort('category')}
+                    >
+                      Kategori
+                    </TableSortLabel>
+                  </TableCell>
+                  <TableCell sx={{ minWidth: 135 }}>
+                    <TableSortLabel
+                      active={orderBy === 'wallet_name'}
+                      direction={orderBy === 'wallet_name' ? order : 'asc'}
+                      onClick={() => handleRequestSort('wallet_name')}
+                    >
+                      Dompet
+                    </TableSortLabel>
+                  </TableCell>
+                  <TableCell sx={{ minWidth: 115 }}>
+                    <TableSortLabel
+                      active={orderBy === 'recorded_by'}
+                      direction={orderBy === 'recorded_by' ? order : 'asc'}
+                      onClick={() => handleRequestSort('recorded_by')}
+                    >
+                      Pencatat
+                    </TableSortLabel>
+                  </TableCell>
+                  <TableCell align="right" sx={{ minWidth: 170 }}>
+                    <TableSortLabel
+                      active={orderBy === 'amount'}
+                      direction={orderBy === 'amount' ? order : 'desc'}
+                      onClick={() => handleRequestSort('amount')}
+                    >
+                      Nominal
+                    </TableSortLabel>
+                  </TableCell>
+                  <TableCell align="center" sx={{ minWidth: 85 }}>
+                    Aksi
+                  </TableCell>
+                </TableRow>
+
+                {/* Baris 2: Filter Khusus Tiap Kolom */}
+                <TableRow
+                  sx={{
+                    bgcolor: isDark ? 'rgba(255,255,255,0.025)' : '#f8fafc',
+                    '& th': { py: 1, px: 1 },
+                  }}
+                >
+                  <TableCell>
+                    <TextField
+                      size="small"
+                      fullWidth
+                      placeholder="2026-11..."
+                      value={colFilters.date}
+                      onChange={(e) => updateColFilter('date', e.target.value)}
+                      sx={compactInputSx}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <TextField
+                      size="small"
+                      fullWidth
+                      placeholder="Filter nama..."
+                      value={colFilters.title}
+                      onChange={(e) => updateColFilter('title', e.target.value)}
+                      sx={compactInputSx}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Select
+                      size="small"
+                      fullWidth
+                      value={colFilters.category}
+                      onChange={(e) => updateColFilter('category', e.target.value)}
+                      sx={compactInputSx}
+                    >
+                      <MenuItem value="all">Semua</MenuItem>
+                      {uniqueCategories.map((c) => (
+                        <MenuItem key={c} value={c} sx={{ fontSize: 12.5 }}>
+                          {c}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </TableCell>
+                  <TableCell>
+                    <Select
+                      size="small"
+                      fullWidth
+                      value={colFilters.wallet}
+                      onChange={(e) => updateColFilter('wallet', e.target.value)}
+                      sx={compactInputSx}
+                    >
+                      <MenuItem value="all">Semua</MenuItem>
+                      {uniqueWallets.map((w) => (
+                        <MenuItem key={w} value={w} sx={{ fontSize: 12.5 }}>
+                          {w}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </TableCell>
+                  <TableCell>
+                    <Select
+                      size="small"
+                      fullWidth
+                      value={colFilters.recordedBy}
+                      onChange={(e) => updateColFilter('recordedBy', e.target.value)}
+                      sx={compactInputSx}
+                    >
+                      <MenuItem value="all">Semua</MenuItem>
+                      {uniqueRecorders.map((r) => (
+                        <MenuItem key={r} value={r} sx={{ fontSize: 12.5 }}>
+                          {r}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </TableCell>
+                  <TableCell>
+                    <Stack direction="row" spacing={0.6}>
+                      <TextField
+                        size="small"
+                        type="number"
+                        placeholder="Min"
+                        value={colFilters.minAmount}
+                        onChange={(e) => updateColFilter('minAmount', e.target.value)}
+                        sx={compactInputSx}
+                      />
+                      <TextField
+                        size="small"
+                        type="number"
+                        placeholder="Max"
+                        value={colFilters.maxAmount}
+                        onChange={(e) => updateColFilter('maxAmount', e.target.value)}
+                        sx={compactInputSx}
+                      />
+                    </Stack>
+                  </TableCell>
+                  <TableCell align="center">
+                    {hasActiveFilter && (
+                      <Tooltip title="Bersihkan semua filter">
+                        <IconButton size="small" color="warning" onClick={handleResetFilters}>
+                          <ReplayIcon sx={{ fontSize: 16 }} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                  </TableCell>
                 </TableRow>
               </TableHead>
+
               <TableBody>
-                {filtered
-                  .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
-                  .map((t) => (
-                    <TableRow key={t.id} hover>
-                      <TableCell
-                        className="tabular-nums"
-                        sx={{ whiteSpace: 'nowrap', color: 'text.secondary', fontSize: 13 }}
-                      >
-                        {t.date}
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" fontWeight={600}>
-                          {t.title}
-                        </Typography>
-                        {t.notes && (
-                          <Typography variant="caption" color="text.secondary">
-                            {t.notes}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Chip
-                          label={t.category}
-                          size="small"
-                          sx={{ ...getCategoryStyle(t.category, isDark), fontSize: 11, height: 22 }}
-                        />
-                      </TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 13 }}>
-                        {t.wallet_name}
-                        {t.to_wallet_name ? ` → ${t.to_wallet_name}` : ''}
-                      </TableCell>
-                      <TableCell sx={{ color: 'text.secondary', fontSize: 13 }}>
-                        {t.recorded_by}
-                      </TableCell>
-                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        <Typography
-                          className="font-mono-num"
-                          variant="body2"
-                          fontWeight={700}
-                          color={
-                            t.type === 'income'
-                              ? 'success.main'
-                              : t.type === 'expense'
-                              ? 'error.main'
-                              : 'secondary.main'
-                          }
+                {filtered.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} align="center" sx={{ py: 5 }}>
+                      <Typography variant="body2" color="text.secondary" mb={1}>
+                        Tidak ada transaksi yang cocok dengan filter tersebut.
+                      </Typography>
+                      {hasActiveFilter && (
+                        <Button size="small" variant="outlined" onClick={handleResetFilters}>
+                          Reset Semua Filter
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filtered
+                    .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
+                    .map((t) => (
+                      <TableRow key={t.id} hover>
+                        <TableCell
+                          className="tabular-nums"
+                          sx={{ whiteSpace: 'nowrap', color: 'text.secondary', fontSize: 13 }}
                         >
-                          {t.type === 'income' ? '+' : t.type === 'expense' ? '-' : '⇄'}{' '}
-                          {formatRupiah(t.amount)}
-                        </Typography>
-                      </TableCell>
-                      <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
-                        <Tooltip title="Edit transaksi">
-                          <IconButton
+                          {t.date}
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="body2" fontWeight={600}>
+                            {t.title}
+                          </Typography>
+                          {t.notes && (
+                            <Typography variant="caption" color="text.secondary">
+                              {t.notes}
+                            </Typography>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Chip
+                            label={t.category}
                             size="small"
-                            color="primary"
-                            onClick={() => handleOpenEdit(t)}
-                            sx={{ opacity: 0.78, '&:hover': { opacity: 1 } }}
+                            sx={{ ...getCategoryStyle(t.category, isDark), fontSize: 11, height: 22 }}
+                          />
+                        </TableCell>
+                        <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 13 }}>
+                          {t.wallet_name}
+                          {t.to_wallet_name ? ` → ${t.to_wallet_name}` : ''}
+                        </TableCell>
+                        <TableCell sx={{ color: 'text.secondary', fontSize: 13 }}>
+                          {t.recorded_by}
+                        </TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                          <Typography
+                            className="font-mono-num"
+                            variant="body2"
+                            fontWeight={700}
+                            color={
+                              t.type === 'income'
+                                ? 'success.main'
+                                : t.type === 'expense'
+                                ? 'error.main'
+                                : 'secondary.main'
+                            }
                           >
-                            <EditIcon sx={{ fontSize: 16 }} />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Hapus transaksi">
-                          <IconButton
-                            size="small"
-                            color="error"
-                            onClick={() => setDeleteTarget(t)}
-                            sx={{ opacity: 0.78, '&:hover': { opacity: 1 } }}
-                          >
-                            <DeleteIcon sx={{ fontSize: 16 }} />
-                          </IconButton>
-                        </Tooltip>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                            {t.type === 'income' ? '+' : t.type === 'expense' ? '-' : '⇄'}{' '}
+                            {formatRupiah(t.amount)}
+                          </Typography>
+                        </TableCell>
+                        <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
+                          <Tooltip title="Edit transaksi">
+                            <IconButton
+                              size="small"
+                              color="primary"
+                              onClick={() => handleOpenEdit(t)}
+                              sx={{ opacity: 0.78, '&:hover': { opacity: 1 } }}
+                            >
+                              <EditIcon sx={{ fontSize: 16 }} />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Hapus transaksi">
+                            <IconButton
+                              size="small"
+                              color="error"
+                              onClick={() => setDeleteTarget(t)}
+                              sx={{ opacity: 0.78, '&:hover': { opacity: 1 } }}
+                            >
+                              <DeleteIcon sx={{ fontSize: 16 }} />
+                            </IconButton>
+                          </Tooltip>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                )}
               </TableBody>
             </Table>
           </TableContainer>
@@ -482,7 +838,6 @@ export default function TransactionsView() {
               required
             />
 
-            {/* Fitur 4: Toggle Split Payment 2 Dompet */}
             {!editingId && form.type === 'expense' && (
               <FormControlLabel
                 control={

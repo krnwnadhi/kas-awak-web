@@ -14,6 +14,7 @@ import {
   IconButton,
   InputAdornment,
   Tooltip,
+  useTheme,
 } from '@mui/material';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import CloudDoneIcon from '@mui/icons-material/CloudDone';
@@ -28,6 +29,8 @@ import { useThemeMode } from '../context/ThemeModeContext';
 import { ALLOW_QUICK_LOGIN, IS_PRODUCTION, APP_ENV } from '../config/env';
 
 export default function LoginScreen() {
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
   const { users, loginQuick, loginSupabase, isSupabaseConfigured } = useFinance();
   const { mode, toggleMode } = useThemeMode();
 
@@ -84,59 +87,89 @@ export default function LoginScreen() {
         justifyContent: 'center',
         p: 2,
         position: 'relative',
-        background:
-          mode === 'dark'
-            ? 'linear-gradient(135deg, #0f172a 0%, #134e4a 100%)'
-            : 'linear-gradient(135deg, #0f766e 0%, #1e3a8a 100%)',
+        bgcolor: 'background.default',
+        // Subtle architectural dot grid background (minimalis & modern)
+        backgroundImage: isDark
+          ? 'radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px)'
+          : 'radial-gradient(rgba(0,0,0,0.06) 1px, transparent 1px)',
+        backgroundSize: '24px 24px',
       }}
     >
-      <Tooltip title={mode === 'dark' ? 'Ubah ke Mode Terang' : 'Ubah ke Mode Gelap'}>
+      <Tooltip title={mode === 'dark' ? 'Mode Terang' : 'Mode Gelap'}>
         <IconButton
           onClick={toggleMode}
+          size="small"
           sx={{
             position: 'absolute',
-            top: 16,
-            right: 16,
-            color: '#fff',
-            bgcolor: 'rgba(255,255,255,0.14)',
-            '&:hover': { bgcolor: 'rgba(255,255,255,0.24)' },
+            top: 20,
+            right: 20,
+            border: '1px solid',
+            borderColor: 'divider',
+            bgcolor: 'background.paper',
           }}
         >
-          {mode === 'dark' ? <LightModeIcon /> : <DarkModeIcon />}
+          {mode === 'dark' ? <LightModeIcon fontSize="small" /> : <DarkModeIcon fontSize="small" />}
         </IconButton>
       </Tooltip>
 
-      <Card sx={{ maxWidth: 430, width: '100%', p: 1, borderRadius: 4 }}>
+      <Card
+        className="animate-card-in"
+        sx={{
+          maxWidth: 400,
+          width: '100%',
+          p: 1.5,
+          borderRadius: 3.5,
+          boxShadow: isDark
+            ? '0 24px 48px -12px rgba(0, 0, 0, 0.55)'
+            : '0 20px 40px -15px rgba(0, 0, 0, 0.08)',
+        }}
+      >
         <CardContent>
-          <Stack alignItems="center" spacing={1} mb={3}>
-            <Avatar sx={{ bgcolor: 'primary.main', width: 56, height: 56 }}>
-              <AccountBalanceWalletIcon fontSize="large" />
-            </Avatar>
-            <Typography variant="h5">Kas AWAK</Typography>
-            <Typography variant="body2" color="text.secondary" textAlign="center">
-              Keuangan Rumah Tangga Adhi & Atikah
+          <Stack alignItems="center" spacing={1} mb={3.5}>
+            <Box
+              sx={{
+                width: 44,
+                height: 44,
+                borderRadius: 2.5,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                bgcolor: 'primary.main',
+                color: 'primary.contrastText',
+                mb: 0.5,
+              }}
+            >
+              <AccountBalanceWalletIcon fontSize="small" />
+            </Box>
+            <Typography variant="h5" fontWeight={700}>
+              Kas AWAK
             </Typography>
-            <Stack direction="row" spacing={1} flexWrap="wrap" justifyContent="center">
+            <Typography variant="body2" color="text.secondary" textAlign="center">
+              Masuk untuk mengelola keuangan rumah tangga
+            </Typography>
+
+            <Stack direction="row" spacing={1} pt={0.5}>
               <Chip
                 size="small"
                 icon={isSupabaseConfigured ? <CloudDoneIcon /> : <LaptopMacIcon />}
-                label={isSupabaseConfigured ? 'Supabase Cloud' : 'Mode Lokal'}
-                color={isSupabaseConfigured ? 'success' : 'default'}
+                label={isSupabaseConfigured ? 'Cloud Sync' : 'Lokal'}
                 variant="outlined"
+                sx={{ fontSize: 11, height: 24 }}
               />
               {!IS_PRODUCTION && (
                 <Chip
                   size="small"
-                  label={`ENV: ${APP_ENV.toUpperCase()}`}
+                  label={APP_ENV.toUpperCase()}
                   color="warning"
-                  variant="filled"
+                  variant="outlined"
+                  sx={{ fontSize: 11, height: 24 }}
                 />
               )}
             </Stack>
           </Stack>
 
           {error && (
-            <Alert severity="error" sx={{ mb: 2 }}>
+            <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
               {error}
             </Alert>
           )}
@@ -163,7 +196,7 @@ export default function LoginScreen() {
                 size="small"
                 autoComplete="current-password"
                 required={IS_PRODUCTION || isSupabaseConfigured}
-                placeholder="Masukkan password"
+                placeholder="••••••••"
                 slotProps={{
                   input: {
                     endAdornment: (
@@ -173,7 +206,11 @@ export default function LoginScreen() {
                           edge="end"
                           onClick={() => setShowPassword((prev) => !prev)}
                         >
-                          {showPassword ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+                          {showPassword ? (
+                            <VisibilityOffIcon fontSize="small" />
+                          ) : (
+                            <VisibilityIcon fontSize="small" />
+                          )}
                         </IconButton>
                       </InputAdornment>
                     ),
@@ -186,23 +223,23 @@ export default function LoginScreen() {
                 size="large"
                 fullWidth
                 disabled={loading}
-                startIcon={<LockOutlinedIcon />}
+                startIcon={<LockOutlinedIcon fontSize="small" />}
+                sx={{ py: 1.15 }}
               >
-                {loading ? 'Memverifikasi...' : 'Masuk dengan Email'}
+                {loading ? 'Memverifikasi...' : 'Masuk'}
               </Button>
             </Stack>
           </form>
 
-          {/* Akses cepat HANYA muncul di environment Development / Preview */}
           {ALLOW_QUICK_LOGIN && (
             <>
               <Divider sx={{ my: 3 }}>
-                <Typography variant="caption" color="text.secondary">
-                  DEV ONLY — MASUK CEPAT
+                <Typography variant="caption" color="text.secondary" sx={{ letterSpacing: '0.06em' }}>
+                  DEV ONLY
                 </Typography>
               </Divider>
 
-              <Stack spacing={1.2}>
+              <Stack spacing={1}>
                 {users.map((u) => (
                   <Button
                     key={u.id}
@@ -210,24 +247,25 @@ export default function LoginScreen() {
                     onClick={() => loginQuick(u)}
                     sx={{
                       justifyContent: 'space-between',
-                      py: 1,
-                      borderColor: 'divider',
+                      py: 0.9,
                       color: 'text.primary',
                     }}
                   >
-                    <Stack direction="row" spacing={1.5} alignItems="center">
+                    <Stack direction="row" spacing={1.2} alignItems="center">
                       <Avatar
                         sx={{
-                          width: 30,
-                          height: 30,
-                          bgcolor: u.role === 'admin' ? 'primary.main' : 'secondary.main',
-                          fontSize: 14,
+                          width: 26,
+                          height: 26,
+                          bgcolor: 'action.selected',
+                          color: 'text.primary',
+                          fontSize: 12,
+                          fontWeight: 700,
                         }}
                       >
                         {u.avatar}
                       </Avatar>
                       <Box textAlign="left">
-                        <Typography variant="body2" fontWeight={700}>
+                        <Typography variant="body2" fontWeight={600} lineHeight={1.2}>
                           {u.name}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
@@ -235,12 +273,7 @@ export default function LoginScreen() {
                         </Typography>
                       </Box>
                     </Stack>
-                    <Chip
-                      label={u.role.toUpperCase()}
-                      size="small"
-                      color={u.role === 'admin' ? 'primary' : 'secondary'}
-                      variant="outlined"
-                    />
+                    <Chip label={u.role} size="small" variant="outlined" sx={{ height: 20, fontSize: 10 }} />
                   </Button>
                 ))}
               </Stack>

@@ -20,6 +20,7 @@ import {
   Divider,
   CircularProgress,
   Stack,
+  useTheme,
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import DashboardIcon from '@mui/icons-material/Dashboard';
@@ -37,9 +38,11 @@ import { useFinance } from '../context/FinanceContext';
 import { useThemeMode } from '../context/ThemeModeContext';
 import { IS_PRODUCTION, APP_ENV } from '../config/env';
 
-const DRAWER_WIDTH = 250;
+const DRAWER_WIDTH = 244;
 
 export default function LayoutShell({ activeTab, onChangeTab, children }) {
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
   const { currentUser, logout, triggerKeepAlive, lastPing, isSupabaseConfigured } = useFinance();
   const { mode, toggleMode } = useThemeMode();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -49,14 +52,14 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
   const isAdmin = currentUser?.role === 'admin';
 
   const navItems = [
-    { key: 'dashboard', label: 'Dashboard', icon: <DashboardIcon /> },
-    { key: 'transactions', label: 'Buku Kas & Transaksi', icon: <ReceiptLongIcon /> },
+    { key: 'dashboard', label: 'Ringkasan', icon: <DashboardIcon fontSize="small" /> },
+    { key: 'transactions', label: 'Transaksi', icon: <ReceiptLongIcon fontSize="small" /> },
     ...(isAdmin
       ? [
-          { key: 'investments', label: 'Investasi & Aset', icon: <TrendingUpIcon /> },
-          { key: 'events', label: 'Kegiatan & Reimburse', icon: <EventNoteIcon /> },
-          { key: 'import-export', label: 'Import / Export Excel', icon: <UploadFileIcon /> },
-          { key: 'users', label: 'Akun & Dompet', icon: <GroupIcon /> },
+          { key: 'investments', label: 'Investasi & Aset', icon: <TrendingUpIcon fontSize="small" /> },
+          { key: 'events', label: 'Kegiatan', icon: <EventNoteIcon fontSize="small" /> },
+          { key: 'import-export', label: 'Import / Export', icon: <UploadFileIcon fontSize="small" /> },
+          { key: 'users', label: 'Akun & Dompet', icon: <GroupIcon fontSize="small" /> },
         ]
       : []),
   ];
@@ -74,26 +77,38 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
   };
 
   const drawerContent = (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <Toolbar sx={{ gap: 1.5 }}>
-        <Avatar sx={{ bgcolor: 'primary.main', width: 36, height: 36 }}>
-          <AccountBalanceWalletIcon fontSize="small" />
-        </Avatar>
+    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'background.paper' }}>
+      <Toolbar sx={{ gap: 1.4, px: 2.2 }}>
+        <Box
+          sx={{
+            width: 32,
+            height: 32,
+            borderRadius: 2,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            bgcolor: 'primary.main',
+            color: 'primary.contrastText',
+          }}
+        >
+          <AccountBalanceWalletIcon sx={{ fontSize: 18 }} />
+        </Box>
         <Box>
-          <Typography variant="subtitle1" fontWeight={800} lineHeight={1.1}>
+          <Typography variant="subtitle2" fontWeight={700} lineHeight={1.15}>
             Kas AWAK
           </Typography>
-          <Typography variant="caption" color="text.secondary">
+          <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11 }}>
             Adhi & Atikah
           </Typography>
         </Box>
       </Toolbar>
       <Divider />
+
       <List sx={{ px: 1.5, py: 2, flexGrow: 1 }}>
         {navItems.map((item) => {
           const selected = activeTab === item.key;
           return (
-            <ListItem key={item.key} disablePadding sx={{ mb: 0.5 }}>
+            <ListItem key={item.key} disablePadding sx={{ mb: 0.4 }}>
               <ListItemButton
                 selected={selected}
                 onClick={() => {
@@ -101,52 +116,74 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
                   setMobileOpen(false);
                 }}
                 sx={{
-                  borderRadius: 2.5,
+                  borderRadius: 2,
+                  py: 0.9,
+                  px: 1.4,
+                  transition: 'all 150ms ease',
+                  color: selected ? 'text.primary' : 'text.secondary',
                   '&.Mui-selected': {
-                    bgcolor: 'primary.main',
-                    color: (theme) => theme.palette.primary.contrastText,
-                    '& .MuiListItemIcon-root': {
-                      color: (theme) => theme.palette.primary.contrastText,
+                    bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.055)',
+                    color: 'text.primary',
+                    '& .MuiListItemIcon-root': { color: 'secondary.main' },
+                    '&:hover': {
+                      bgcolor: isDark ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.08)',
                     },
-                    '&:hover': { bgcolor: 'primary.dark' },
+                  },
+                  '&:hover': {
+                    bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)',
                   },
                 }}
               >
-                <ListItemIcon sx={{ minWidth: 38 }}>{item.icon}</ListItemIcon>
+                <ListItemIcon sx={{ minWidth: 34, color: 'inherit' }}>{item.icon}</ListItemIcon>
                 <ListItemText
                   primary={item.label}
-                  slotProps={{ primary: { fontSize: 14, fontWeight: 600 } }}
+                  slotProps={{
+                    primary: {
+                      fontSize: 13.5,
+                      fontWeight: selected ? 600 : 500,
+                    },
+                  }}
                 />
               </ListItemButton>
             </ListItem>
           );
         })}
       </List>
+
       <Divider />
-      <Box sx={{ p: 2 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, mb: 1.5 }}>
-          <Avatar sx={{ width: 34, height: 34, bgcolor: 'secondary.main', fontSize: 14 }}>
+      <Box sx={{ p: 1.8 }}>
+        <Stack direction="row" spacing={1.2} alignItems="center" mb={1.5}>
+          <Avatar
+            sx={{
+              width: 32,
+              height: 32,
+              bgcolor: isDark ? 'rgba(255,255,255,0.1)' : '#f4f4f5',
+              color: 'text.primary',
+              fontSize: 13,
+              fontWeight: 700,
+              border: '1px solid',
+              borderColor: 'divider',
+            }}
+          >
             {currentUser?.avatar || 'U'}
           </Avatar>
-          <Box sx={{ overflow: 'hidden' }}>
-            <Typography variant="body2" fontWeight={700} noWrap>
+          <Box sx={{ overflow: 'hidden', flexGrow: 1 }}>
+            <Typography variant="body2" fontWeight={600} noWrap lineHeight={1.2}>
               {currentUser?.name}
             </Typography>
-            <Chip
-              size="small"
-              label={currentUser?.role?.toUpperCase()}
-              sx={{ height: 18, fontSize: 10 }}
-              color={isAdmin ? 'primary' : 'secondary'}
-            />
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11 }}>
+              {currentUser?.role === 'admin' ? 'Admin Keluarga' : currentUser?.role}
+            </Typography>
           </Box>
-        </Box>
+        </Stack>
         <Button
           fullWidth
           variant="outlined"
           color="inherit"
           size="small"
-          startIcon={<LogoutIcon />}
+          startIcon={<LogoutIcon sx={{ fontSize: 16 }} />}
           onClick={logout}
+          sx={{ color: 'text.secondary', fontSize: 12.5 }}
         >
           Keluar
         </Button>
@@ -162,39 +199,52 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
         sx={{
           width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
           ml: { md: `${DRAWER_WIDTH}px` },
-          bgcolor: 'background.paper',
+          bgcolor: isDark ? 'rgba(9, 9, 11, 0.78)' : 'rgba(250, 250, 250, 0.82)',
+          backdropFilter: 'blur(12px)',
+          WebkitBackdropFilter: 'blur(12px)',
           color: 'text.primary',
           borderBottom: '1px solid',
           borderColor: 'divider',
         }}
       >
-        <Toolbar sx={{ justifyContent: 'space-between', gap: 1 }}>
-          <Stack direction="row" alignItems="center" spacing={1}>
+        <Toolbar sx={{ justifyContent: 'space-between', gap: 1, minHeight: { xs: 58, md: 60 } }}>
+          <Stack direction="row" alignItems="center" spacing={1.2}>
             <IconButton
               color="inherit"
               edge="start"
+              size="small"
               onClick={() => setMobileOpen(!mobileOpen)}
               sx={{ display: { md: 'none' } }}
             >
-              <MenuIcon />
+              <MenuIcon fontSize="small" />
             </IconButton>
-            <Typography variant="h6" noWrap>
-              {navItems.find((n) => n.key === activeTab)?.label || 'Dashboard'}
+            <Typography variant="subtitle1" fontWeight={700} noWrap>
+              {navItems.find((n) => n.key === activeTab)?.label || 'Ringkasan'}
             </Typography>
             {!IS_PRODUCTION && (
               <Chip
                 label={APP_ENV.toUpperCase()}
                 size="small"
                 color="warning"
-                sx={{ height: 22, fontSize: 11, fontWeight: 700 }}
+                variant="outlined"
+                sx={{ height: 20, fontSize: 10, fontWeight: 700 }}
               />
             )}
           </Stack>
 
           <Stack direction="row" spacing={1} alignItems="center">
             <Tooltip title={mode === 'dark' ? 'Mode Terang' : 'Mode Gelap'}>
-              <IconButton onClick={toggleMode} color="inherit" size="small">
-                {mode === 'dark' ? <LightModeIcon /> : <DarkModeIcon />}
+              <IconButton
+                onClick={toggleMode}
+                color="inherit"
+                size="small"
+                sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2 }}
+              >
+                {mode === 'dark' ? (
+                  <LightModeIcon sx={{ fontSize: 17 }} />
+                ) : (
+                  <DarkModeIcon sx={{ fontSize: 17 }} />
+                )}
               </IconButton>
             </Tooltip>
 
@@ -202,19 +252,34 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
               title={
                 lastPing
                   ? `Ping terakhir: ${new Date(lastPing).toLocaleString('id-ID')}. Klik untuk menjaga Supabase tetap aktif.`
-                  : 'Klik 1x untuk ping Supabase agar tidak auto-pause (juga otomatis tiap 3 hari via Vercel Cron).'
+                  : 'Klik 1x untuk ping database Supabase (juga berjalan otomatis tiap 3 hari via Vercel Cron).'
               }
             >
               <Button
                 variant="outlined"
                 size="small"
-                color={isSupabaseConfigured ? 'success' : 'primary'}
-                startIcon={pinging ? <CircularProgress size={14} /> : <BoltIcon />}
+                color="inherit"
+                startIcon={
+                  pinging ? (
+                    <CircularProgress size={13} />
+                  ) : (
+                    <Box
+                      className="status-dot-pulse"
+                      sx={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        bgcolor: isSupabaseConfigured ? 'success.main' : 'warning.main',
+                      }}
+                    />
+                  )
+                }
+                endIcon={<BoltIcon sx={{ fontSize: 15, color: 'text.secondary' }} />}
                 onClick={handleKeepAlive}
                 disabled={pinging}
-                sx={{ whiteSpace: 'nowrap' }}
+                sx={{ fontSize: 12.5, py: 0.55, whiteSpace: 'nowrap' }}
               >
-                {pinging ? 'Ping...' : isSupabaseConfigured ? 'Keep-Alive DB' : 'Mode Lokal'}
+                {pinging ? 'Ping...' : isSupabaseConfigured ? 'DB Aktif' : 'Lokal'}
               </Button>
             </Tooltip>
           </Stack>
@@ -255,9 +320,11 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
         component="main"
         sx={{
           flexGrow: 1,
-          p: { xs: 2, md: 3 },
+          p: { xs: 2, sm: 2.5, md: 3.5 },
           width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
-          mt: 8,
+          maxWidth: 1380,
+          mx: 'auto',
+          mt: 7.5,
         }}
       >
         {children}

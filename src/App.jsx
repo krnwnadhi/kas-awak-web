@@ -1,15 +1,27 @@
-import React, { useState } from 'react';
-import { Box, CircularProgress } from '@mui/material';
+import React, { useState, Suspense, lazy } from 'react';
+import { Box, CircularProgress, Skeleton, Stack } from '@mui/material';
 import { ThemeModeProvider } from './context/ThemeModeContext';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import LoginScreen from './components/LoginScreen';
 import LayoutShell from './components/LayoutShell';
 import DashboardView from './components/DashboardView';
-import TransactionsView from './components/TransactionsView';
-import InvestmentsView from './components/InvestmentsView';
-import EventsView from './components/EventsView';
-import ImportExportView from './components/ImportExportView';
-import UsersSettingsView from './components/UsersSettingsView';
+import { PageTransition } from './components/Motion';
+
+// Lazy-load halaman sekunder agar bundle awal ringan & cepat (Vercel React Best Practices)
+const TransactionsView = lazy(() => import('./components/TransactionsView'));
+const InvestmentsView = lazy(() => import('./components/InvestmentsView'));
+const EventsView = lazy(() => import('./components/EventsView'));
+const ImportExportView = lazy(() => import('./components/ImportExportView'));
+const UsersSettingsView = lazy(() => import('./components/UsersSettingsView'));
+
+function ViewFallback() {
+  return (
+    <Stack spacing={2}>
+      <Skeleton variant="rounded" height={36} width={220} />
+      <Skeleton variant="rounded" height={280} />
+    </Stack>
+  );
+}
 
 function MainApp() {
   const { currentUser, authChecking } = useFinance();
@@ -18,7 +30,7 @@ function MainApp() {
   if (authChecking) {
     return (
       <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <CircularProgress />
+        <CircularProgress size={28} />
       </Box>
     );
   }
@@ -29,12 +41,16 @@ function MainApp() {
 
   return (
     <LayoutShell activeTab={activeTab} onChangeTab={setActiveTab}>
-      {activeTab === 'dashboard' && <DashboardView onNavigate={setActiveTab} />}
-      {activeTab === 'transactions' && <TransactionsView />}
-      {activeTab === 'investments' && <InvestmentsView />}
-      {activeTab === 'events' && <EventsView />}
-      {activeTab === 'import-export' && <ImportExportView />}
-      {activeTab === 'users' && <UsersSettingsView />}
+      <PageTransition pageKey={activeTab}>
+        <Suspense fallback={<ViewFallback />}>
+          {activeTab === 'dashboard' && <DashboardView onNavigate={setActiveTab} />}
+          {activeTab === 'transactions' && <TransactionsView />}
+          {activeTab === 'investments' && <InvestmentsView />}
+          {activeTab === 'events' && <EventsView />}
+          {activeTab === 'import-export' && <ImportExportView />}
+          {activeTab === 'users' && <UsersSettingsView />}
+        </Suspense>
+      </PageTransition>
     </LayoutShell>
   );
 }

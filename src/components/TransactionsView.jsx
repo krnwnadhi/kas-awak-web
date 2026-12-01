@@ -28,6 +28,7 @@ import {
   Grid,
   Snackbar,
   Alert,
+  Box,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -57,7 +58,6 @@ export default function TransactionsView() {
     notes: '',
   });
 
-  // State Konfirmasi Hapus + Undo
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [lastDeleted, setLastDeleted] = useState(null);
   const [undoOpen, setUndoOpen] = useState(false);
@@ -107,21 +107,26 @@ export default function TransactionsView() {
 
   return (
     <Stack spacing={2.5}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={2}>
-        <Typography variant="h5">Buku Kas & Riwayat Transaksi</Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpenAdd(true)}>
-          Catat Transaksi Baru
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={2}>
+        <Box>
+          <Typography variant="h5">Buku Kas & Transaksi</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {filtered.length} transaksi ditemukan
+          </Typography>
+        </Box>
+        <Button variant="contained" startIcon={<AddIcon fontSize="small" />} onClick={() => setOpenAdd(true)}>
+          Catat Transaksi
         </Button>
       </Stack>
 
       <Card>
-        <CardContent>
-          <Grid container spacing={1.5} mb={2}>
+        <CardContent sx={{ p: 2.5 }}>
+          <Grid container spacing={1.5} mb={2.5}>
             <Grid size={{ xs: 12, sm: 5 }}>
               <TextField
                 fullWidth
                 size="small"
-                label="Cari transaksi / kategori / catatan..."
+                label="Cari transaksi, kategori, atau catatan..."
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -166,14 +171,14 @@ export default function TransactionsView() {
           <TableContainer>
             <Table size="small">
               <TableHead>
-                <TableRow sx={{ bgcolor: 'action.hover' }}>
-                  <TableCell><strong>Tanggal</strong></TableCell>
-                  <TableCell><strong>Transaksi</strong></TableCell>
-                  <TableCell><strong>Kategori</strong></TableCell>
-                  <TableCell><strong>Dompet</strong></TableCell>
-                  <TableCell><strong>Pencatat</strong></TableCell>
-                  <TableCell align="right"><strong>Nominal</strong></TableCell>
-                  <TableCell align="center"><strong>Aksi</strong></TableCell>
+                <TableRow>
+                  <TableCell>Tanggal</TableCell>
+                  <TableCell>Transaksi</TableCell>
+                  <TableCell>Kategori</TableCell>
+                  <TableCell>Dompet</TableCell>
+                  <TableCell>Pencatat</TableCell>
+                  <TableCell align="right">Nominal</TableCell>
+                  <TableCell align="center">Aksi</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -181,7 +186,9 @@ export default function TransactionsView() {
                   .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
                   .map((t) => (
                     <TableRow key={t.id} hover>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{t.date}</TableCell>
+                      <TableCell className="tabular-nums" sx={{ whiteSpace: 'nowrap', color: 'text.secondary', fontSize: 13 }}>
+                        {t.date}
+                      </TableCell>
                       <TableCell>
                         <Typography variant="body2" fontWeight={600}>
                           {t.title}
@@ -193,22 +200,23 @@ export default function TransactionsView() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <Chip label={t.category} size="small" variant="outlined" />
+                        <Chip label={t.category} size="small" variant="outlined" sx={{ fontSize: 11.5 }} />
                       </TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 13 }}>
                         {t.wallet_name}
                         {t.to_wallet_name ? ` → ${t.to_wallet_name}` : ''}
                       </TableCell>
-                      <TableCell>{t.recorded_by}</TableCell>
+                      <TableCell sx={{ color: 'text.secondary', fontSize: 13 }}>{t.recorded_by}</TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         <Typography
+                          className="font-mono-num"
                           variant="body2"
-                          fontWeight={700}
+                          fontWeight={600}
                           color={
                             t.type === 'income'
                               ? 'success.main'
                               : t.type === 'expense'
-                              ? 'error.main'
+                              ? 'text.primary'
                               : 'secondary.main'
                           }
                         >
@@ -221,8 +229,9 @@ export default function TransactionsView() {
                           size="small"
                           color="error"
                           onClick={() => setDeleteTarget(t)}
+                          sx={{ opacity: 0.72, '&:hover': { opacity: 1 } }}
                         >
-                          <DeleteIcon fontSize="small" />
+                          <DeleteIcon sx={{ fontSize: 17 }} />
                         </IconButton>
                       </TableCell>
                     </TableRow>
@@ -246,7 +255,6 @@ export default function TransactionsView() {
         </CardContent>
       </Card>
 
-      {/* Dialog Tambah Transaksi */}
       <Dialog open={openAdd} onClose={() => setOpenAdd(false)} maxWidth="sm" fullWidth>
         <DialogTitle>Catat Transaksi Baru</DialogTitle>
         <DialogContent>
@@ -254,6 +262,7 @@ export default function TransactionsView() {
             <ToggleButtonGroup
               exclusive
               fullWidth
+              size="small"
               value={form.type}
               onChange={(_, val) => {
                 if (!val) return;
@@ -264,9 +273,9 @@ export default function TransactionsView() {
                 });
               }}
             >
-              <ToggleButton value="expense" color="error">Pengeluaran</ToggleButton>
-              <ToggleButton value="income" color="success">Pemasukan</ToggleButton>
-              <ToggleButton value="transfer" color="secondary">Mutasi / Top Up</ToggleButton>
+              <ToggleButton value="expense">Pengeluaran</ToggleButton>
+              <ToggleButton value="income">Pemasukan</ToggleButton>
+              <ToggleButton value="transfer">Mutasi / Top Up</ToggleButton>
             </ToggleButtonGroup>
 
             <TextField
@@ -357,15 +366,14 @@ export default function TransactionsView() {
             />
           </Stack>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpenAdd(false)}>Batal</Button>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setOpenAdd(false)} color="inherit">Batal</Button>
           <Button variant="contained" onClick={handleSave}>
-            Simpan Transaksi
+            Simpan
           </Button>
         </DialogActions>
       </Dialog>
 
-      {/* Lapis 1: Dialog Konfirmasi Hapus */}
       <ConfirmDeleteDialog
         open={Boolean(deleteTarget)}
         title="Hapus Transaksi?"
@@ -379,7 +387,6 @@ export default function TransactionsView() {
         onConfirm={handleConfirmDelete}
       />
 
-      {/* Lapis 2: Snackbar Notifikasi + Tombol UNDO */}
       <Snackbar
         open={undoOpen}
         autoHideDuration={7000}
@@ -396,7 +403,7 @@ export default function TransactionsView() {
               size="small"
               startIcon={<UndoIcon />}
               onClick={handleUndo}
-              sx={{ fontWeight: 800 }}
+              sx={{ fontWeight: 700 }}
             >
               UNDO
             </Button>

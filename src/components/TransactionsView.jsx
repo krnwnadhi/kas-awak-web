@@ -29,8 +29,10 @@ import {
   Snackbar,
   Alert,
   Box,
+  Tooltip,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import UndoIcon from '@mui/icons-material/Undo';
 import { useFinance } from '../context/FinanceContext';
@@ -38,15 +40,24 @@ import { formatRupiah, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../utils/fo
 import ConfirmDeleteDialog from './ConfirmDeleteDialog';
 
 export default function TransactionsView() {
-  const { transactions, wallets, addTransaction, deleteTransaction, restoreTransaction } =
-    useFinance();
+  const {
+    transactions,
+    wallets,
+    addTransaction,
+    updateTransaction,
+    deleteTransaction,
+    restoreTransaction,
+  } = useFinance();
+
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [filterWallet, setFilterWallet] = useState('all');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(15);
 
-  const [openAdd, setOpenAdd] = useState(false);
+  // Dialog Tambah / Edit Transaksi (1 dialog reusable)
+  const [openForm, setOpenForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({
     date: new Date().toISOString().slice(0, 10),
     title: '',
@@ -58,9 +69,11 @@ export default function TransactionsView() {
     notes: '',
   });
 
+  // Konfirmasi Hapus + Undo + Notifikasi Sukses
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [lastDeleted, setLastDeleted] = useState(null);
   const [undoOpen, setUndoOpen] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
 
   const filtered = useMemo(() => {
     return transactions.filter((t) => {
@@ -78,16 +91,54 @@ export default function TransactionsView() {
     });
   }, [transactions, search, filterType, filterWallet]);
 
+  const handleOpenAdd = () => {
+    setEditingId(null);
+    setForm({
+      date: new Date().toISOString().slice(0, 10),
+      title: '',
+      type: 'expense',
+      category: 'Makan & Jajan',
+      wallet_name: wallets[0]?.name || 'BSI AWAK',
+      to_wallet_name: 'OVO',
+      amount: '',
+      notes: '',
+    });
+    setOpenForm(true);
+  };
+
+  const handleOpenEdit = (tx) => {
+    setEditingId(tx.id);
+    setForm({
+      date: tx.date || new Date().toISOString().slice(0, 10),
+      title: tx.title || '',
+      type: tx.type || 'expense',
+      category: tx.category || (tx.type === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]),
+      wallet_name: tx.wallet_name || wallets[0]?.name || 'BSI AWAK',
+      to_wallet_name: tx.to_wallet_name || 'OVO',
+      amount: String(tx.amount ?? ''),
+      notes: tx.notes || '',
+    });
+    setOpenForm(true);
+  };
+
   const handleSave = async () => {
     if (!form.title || !form.amount) return;
-    await addTransaction({
+    const payload = {
       ...form,
       amount: Number(form.amount),
       category: form.type === 'transfer' ? 'Mutasi Dompet' : form.category,
       to_wallet_name: form.type === 'transfer' ? form.to_wallet_name : null,
-    });
-    setOpenAdd(false);
-    setForm({ ...form, title: '', amount: '', notes: '' });
+    };
+
+    if (editingId) {
+      await updateTransaction(editingId, payload);
+      setStatusMsg(`Transaksi "${payload.title}" berhasil diperbarui.`);
+    } else {
+      await addTransaction(payload);
+      setStatusMsg(`Transaksi "${payload.title}" berhasil ditambahkan.`);
+    }
+    setOpenForm(false);
+    setEditingId(null);
   };
 
   const handleConfirmDelete = async () => {
@@ -105,16 +156,37 @@ export default function TransactionsView() {
     setLastDeleted(null);
   };
 
+  // Pastikan dompet pada data lama tetap muncul di dropdown meskipun tidak ada di daftar default
+  const walletOptions = useMemo(() => {
+    const names = new Set(wallets.map((w) => w.name));
+    if (form.wallet_name) names.add(form.wallet_name);
+    if (form.to_wallet_name) names.add(form.to_wallet_name);
+    return Array.from(names);
+  }, [wallets, form.wallet_name, form.to_wallet_name]);
+
+  const categoryOptions = useMemo(() => {
+    const base = form.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    if (form.category && !base.includes(form.category) && form.type !== 'transfer') {
+      return [form.category, ...base];
+    }
+    return base;
+  }, [form.type, form.category]);
+
   return (
     <Stack spacing={2.5}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={2}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        justifyContent="space-between"
+        alignItems={{ sm: 'center' }}
+        spacing={2}
+      >
         <Box>
           <Typography variant="h5">Buku Kas & Transaksi</Typography>
           <Typography variant="body2" color="text.secondary">
-            {filtered.length} transaksi ditemukan
+            {filtered.length.toLocaleString('id-ID')} transaksi ditemukan
           </Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon fontSize="small" />} onClick={() => setOpenAdd(true)}>
+        <Button variant="contained" startIcon={<AddIcon fontSize="small" />} onClick={handleOpenAdd}>
           Catat Transaksi
         </Button>
       </Stack>
@@ -140,7 +212,10 @@ export default function TransactionsView() {
                 <Select
                   value={filterType}
                   label="Jenis"
-                  onChange={(e) => setFilterType(e.target.value)}
+                  onChange={(e) => {
+                    setFilterType(e.target.value);
+                    setPage(0);
+                  }}
                 >
                   <MenuItem value="all">Semua Jenis</MenuItem>
                   <MenuItem value="income">Pemasukan</MenuItem>
@@ -155,7 +230,10 @@ export default function TransactionsView() {
                 <Select
                   value={filterWallet}
                   label="Dompet"
-                  onChange={(e) => setFilterWallet(e.target.value)}
+                  onChange={(e) => {
+                    setFilterWallet(e.target.value);
+                    setPage(0);
+                  }}
                 >
                   <MenuItem value="all">Semua Dompet</MenuItem>
                   {wallets.map((w) => (
@@ -186,7 +264,10 @@ export default function TransactionsView() {
                   .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
                   .map((t) => (
                     <TableRow key={t.id} hover>
-                      <TableCell className="tabular-nums" sx={{ whiteSpace: 'nowrap', color: 'text.secondary', fontSize: 13 }}>
+                      <TableCell
+                        className="tabular-nums"
+                        sx={{ whiteSpace: 'nowrap', color: 'text.secondary', fontSize: 13 }}
+                      >
                         {t.date}
                       </TableCell>
                       <TableCell>
@@ -206,7 +287,9 @@ export default function TransactionsView() {
                         {t.wallet_name}
                         {t.to_wallet_name ? ` → ${t.to_wallet_name}` : ''}
                       </TableCell>
-                      <TableCell sx={{ color: 'text.secondary', fontSize: 13 }}>{t.recorded_by}</TableCell>
+                      <TableCell sx={{ color: 'text.secondary', fontSize: 13 }}>
+                        {t.recorded_by}
+                      </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         <Typography
                           className="font-mono-num"
@@ -224,15 +307,27 @@ export default function TransactionsView() {
                           {formatRupiah(t.amount)}
                         </Typography>
                       </TableCell>
-                      <TableCell align="center">
-                        <IconButton
-                          size="small"
-                          color="error"
-                          onClick={() => setDeleteTarget(t)}
-                          sx={{ opacity: 0.72, '&:hover': { opacity: 1 } }}
-                        >
-                          <DeleteIcon sx={{ fontSize: 17 }} />
-                        </IconButton>
+                      <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
+                        <Tooltip title="Edit transaksi">
+                          <IconButton
+                            size="small"
+                            color="inherit"
+                            onClick={() => handleOpenEdit(t)}
+                            sx={{ opacity: 0.72, '&:hover': { opacity: 1 } }}
+                          >
+                            <EditIcon sx={{ fontSize: 16 }} />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="Hapus transaksi">
+                          <IconButton
+                            size="small"
+                            color="error"
+                            onClick={() => setDeleteTarget(t)}
+                            sx={{ opacity: 0.72, '&:hover': { opacity: 1 } }}
+                          >
+                            <DeleteIcon sx={{ fontSize: 16 }} />
+                          </IconButton>
+                        </Tooltip>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -255,8 +350,9 @@ export default function TransactionsView() {
         </CardContent>
       </Card>
 
-      <Dialog open={openAdd} onClose={() => setOpenAdd(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>Catat Transaksi Baru</DialogTitle>
+      {/* Dialog Tambah / Edit Transaksi */}
+      <Dialog open={openForm} onClose={() => setOpenForm(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>{editingId ? 'Edit Transaksi' : 'Catat Transaksi Baru'}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} mt={1}>
             <ToggleButtonGroup
@@ -315,9 +411,9 @@ export default function TransactionsView() {
                 label={form.type === 'transfer' ? 'Dari Dompet' : 'Dompet / Rekening'}
                 onChange={(e) => setForm({ ...form, wallet_name: e.target.value })}
               >
-                {wallets.map((w) => (
-                  <MenuItem key={w.id} value={w.name}>
-                    {w.name}
+                {walletOptions.map((name) => (
+                  <MenuItem key={name} value={name}>
+                    {name}
                   </MenuItem>
                 ))}
               </Select>
@@ -331,9 +427,9 @@ export default function TransactionsView() {
                   label="Ke Dompet Tujuan"
                   onChange={(e) => setForm({ ...form, to_wallet_name: e.target.value })}
                 >
-                  {wallets.map((w) => (
-                    <MenuItem key={w.id} value={w.name}>
-                      {w.name}
+                  {walletOptions.map((name) => (
+                    <MenuItem key={name} value={name}>
+                      {name}
                     </MenuItem>
                   ))}
                 </Select>
@@ -346,7 +442,7 @@ export default function TransactionsView() {
                   label="Kategori"
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
                 >
-                  {(form.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((c) => (
+                  {categoryOptions.map((c) => (
                     <MenuItem key={c} value={c}>
                       {c}
                     </MenuItem>
@@ -367,9 +463,11 @@ export default function TransactionsView() {
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setOpenAdd(false)} color="inherit">Batal</Button>
+          <Button onClick={() => setOpenForm(false)} color="inherit">
+            Batal
+          </Button>
           <Button variant="contained" onClick={handleSave}>
-            Simpan
+            {editingId ? 'Simpan Perubahan' : 'Simpan'}
           </Button>
         </DialogActions>
       </Dialog>
@@ -387,6 +485,7 @@ export default function TransactionsView() {
         onConfirm={handleConfirmDelete}
       />
 
+      {/* Notifikasi Undo Hapus */}
       <Snackbar
         open={undoOpen}
         autoHideDuration={7000}
@@ -410,6 +509,18 @@ export default function TransactionsView() {
           }
         >
           Transaksi &ldquo;{lastDeleted?.title}&rdquo; dihapus.
+        </Alert>
+      </Snackbar>
+
+      {/* Notifikasi Sukses Tambah/Edit */}
+      <Snackbar
+        open={Boolean(statusMsg)}
+        autoHideDuration={3500}
+        onClose={() => setStatusMsg('')}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert severity="success" variant="filled" onClose={() => setStatusMsg('')}>
+          {statusMsg}
         </Alert>
       </Snackbar>
     </Stack>

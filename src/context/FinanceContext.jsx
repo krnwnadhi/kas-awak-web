@@ -31,7 +31,6 @@ function loadLocal(key, fallback) {
 }
 
 export function FinanceProvider({ children }) {
-  // Di Production, jangan otomatis pakai cache user lokal tanpa sesi Supabase aktif
   const [currentUser, setCurrentUser] = useState(() =>
     IS_PRODUCTION && isSupabaseConfigured ? null : loadLocal(STORAGE_KEYS.USER, null)
   );
@@ -117,22 +116,45 @@ export function FinanceProvider({ children }) {
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
   }, [users]);
 
-  // Tarik data terbaru dari Supabase
+  // Tarik data terbaru dari Supabase (dengan paginasi agar tidak terpotong limit 1.000 baris)
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase || !currentUser) return;
     let active = true;
+
+    async function fetchAllTransactions() {
+      const pageSize = 1000;
+      let allRows = [];
+      let from = 0;
+
+      while (true) {
+        const { data, error } = await supabase
+          .from('transactions')
+          .select('*')
+          .order('date', { ascending: false })
+          .range(from, from + pageSize - 1);
+
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+
+        allRows = allRows.concat(data);
+        if (data.length < pageSize) break;
+        from += pageSize;
+      }
+      return allRows;
+    }
+
     async function fetchCloud() {
       setSyncLoading(true);
       try {
-        const [wRes, tRes, iRes, eRes] = await Promise.all([
+        const [wRes, allTx, iRes, eRes] = await Promise.all([
           supabase.from('wallets').select('*'),
-          supabase.from('transactions').select('*').order('date', { ascending: false }),
+          fetchAllTransactions(),
           supabase.from('investments').select('*').order('start_date', { ascending: false }),
           supabase.from('event_expenses').select('*').order('date', { ascending: false }),
         ]);
         if (!active) return;
         if (wRes.data?.length) setWallets(wRes.data);
-        if (tRes.data) setTransactions(tRes.data);
+        if (allTx) setTransactions(allTx);
         if (iRes.data) setInvestments(iRes.data);
         if (eRes.data) setEventExpenses(eRes.data);
       } catch (err) {
@@ -214,7 +236,7 @@ export function FinanceProvider({ children }) {
     localStorage.removeItem(STORAGE_KEYS.USER);
   };
 
-  // --- TRANSAKSI (ADD, DELETE, RESTORE/UNDO) ---
+  // --- TRANSAKSI (ADD, UPDATE/EDIT, DELETE, RESTORE/UNDO) ---
   const addTransaction = async (txInput) => {
     const newTx = {
       ...txInput,
@@ -228,6 +250,38 @@ export function FinanceProvider({ children }) {
       await supabase.from('transactions').upsert([newTx]);
     }
     return newTx;
+  };
+
+  const updateTransaction = async (id, updatedFields) => {
+    let mergedTx = null;
+    setTransactions((prev) =>
+      prev
+        .map((t) => {
+          if (t.id === id) {
+            mergedTx = { ...t, ...updatedFields };
+            return mergedTx;
+          }
+          return t;
+        })
+        .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+    );
+    if (isSupabaseConfigured && supabase && mergedTx) {
+      const { error } = await supabase
+        .from('transactions')
+        .update({
+          date: mergedTx.date,
+          title: mergedTx.title,
+          type: mergedTx.type,
+          category: mergedTx.category,
+          wallet_name: mergedTx.wallet_name,
+          to_wallet_name: mergedTx.to_wallet_name,
+          amount: mergedTx.amount,
+          notes: mergedTx.notes,
+        })
+        .eq('id', id);
+      if (error) console.error('Gagal update transaksi:', error);
+    }
+    return mergedTx;
   };
 
   const deleteTransaction = async (id) => {
@@ -259,7 +313,7 @@ export function FinanceProvider({ children }) {
     }
   };
 
-  // --- INVESTASI (ADD, UPDATE, DELETE, RESTORE/UNDO) ---
+  // --- INVESTASI (ADD, UPDATE/EDIT, TOGGLE STATUS, DELETE, RESTORE/UNDO) ---
   const addInvestment = async (invInput) => {
     const newInv = { ...invInput, id: invInput.id || `inv-${Date.now()}` };
     setInvestments((prev) => [newInv, ...prev]);
@@ -269,16 +323,61 @@ export function FinanceProvider({ children }) {
     return newInv;
   };
 
-  const updateInvestmentStatus = async (id, status) => {
+  const updateInvestment = async (id, updatedFields) => {
+    let mergedInv = null;
     setInvestments((prev) =>
-      prev.map((i) =>
-        i.id === id
-          ? { ...i, status, remaining_principal: status === 'Lunas' ? 0 : i.remaining_principal }
-          : i
-      )
+      prev.map((i) => {
+        if (i.id === id) {
+          mergedInv = { ...i, ...updatedFields };
+          return mergedInv;
+        }
+        return i;
+      })
+    );
+    if (isSupabaseConfigured && supabase && mergedInv) {
+      const { error } = await supabase
+        .from('investments')
+        .update({
+          name: mergedInv.name,
+          asset_type: mergedInv.asset_type,
+          start_date: mergedInv.start_date,
+          due_date: mergedInv.due_date || null,
+          principal_amount: mergedInv.principal_amount,
+          remaining_principal: mergedInv.remaining_principal,
+          expected_return_pct: mergedInv.expected_return_pct ?? 0,
+          realized_profit: mergedInv.realized_profit ?? 0,
+          unit_info: mergedInv.unit_info || '',
+          status: mergedInv.status,
+          notes: mergedInv.notes || '',
+        })
+        .eq('id', id);
+      if (error) console.error('Gagal update investasi:', error);
+    }
+    return mergedInv;
+  };
+
+  const updateInvestmentStatus = async (id, status) => {
+    let nextRemaining = 0;
+    setInvestments((prev) =>
+      prev.map((i) => {
+        if (i.id !== id) return i;
+        if (status === 'Lunas') {
+          nextRemaining = 0;
+        } else {
+          // Jika dikembalikan ke 'Berjalan' / 'Aktif' dari Lunas, kembalikan sisa modal ke modal awal jika sebelumnya 0
+          nextRemaining =
+            Number(i.remaining_principal) > 0
+              ? Number(i.remaining_principal)
+              : Number(i.principal_amount) || 0;
+        }
+        return { ...i, status, remaining_principal: nextRemaining };
+      })
     );
     if (isSupabaseConfigured && supabase) {
-      await supabase.from('investments').update({ status }).eq('id', id);
+      await supabase
+        .from('investments')
+        .update({ status, remaining_principal: nextRemaining })
+        .eq('id', id);
     }
   };
 
@@ -399,10 +498,12 @@ export function FinanceProvider({ children }) {
         loginSupabase,
         logout,
         addTransaction,
+        updateTransaction,
         deleteTransaction,
         restoreTransaction,
         reconcileWallet,
         addInvestment,
+        updateInvestment,
         updateInvestmentStatus,
         deleteInvestment,
         restoreInvestment,

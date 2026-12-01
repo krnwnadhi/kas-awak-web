@@ -18,8 +18,29 @@ const STORAGE_KEYS = {
   INV: 'kas_awak_investments',
   EVENTS: 'kas_awak_events',
   USERS: 'kas_awak_users',
+  BUDGETS: 'kas_awak_budgets',
+  TEMPLATES: 'kas_awak_templates',
   LAST_PING: 'kas_awak_last_ping',
 };
+
+const DEFAULT_BUDGETS = {
+  'Makan & Jajan': 3000000,
+  'Kebutuhan Arkana': 1000000,
+  'Hunian & Utilitas': 1500000,
+  'Transportasi': 800000,
+  'Belanja & Pribadi': 1000000,
+  'Keluarga & Sosial': 1000000,
+  'Kesehatan': 500000,
+  'Olahraga & Hiburan': 500000,
+};
+
+const DEFAULT_TEMPLATES = [
+  { id: 'tpl-1', title: 'Gaji ASN', type: 'income', category: 'Gaji & Tunjangan', wallet_name: 'BSB', amount: 3924100, notes: 'Gaji bulanan rutin' },
+  { id: 'tpl-2', title: 'Susu & Popok Arkana', type: 'expense', category: 'Kebutuhan Arkana', wallet_name: 'BSI AWAK', amount: 450000, notes: 'Kebutuhan bulanan' },
+  { id: 'tpl-3', title: 'Top Up OVO', type: 'transfer', category: 'Mutasi Dompet', wallet_name: 'BSI AWAK', to_wallet_name: 'OVO', amount: 200000, notes: 'Transport & jajan' },
+  { id: 'tpl-4', title: 'Bulanan Orang Tua', type: 'expense', category: 'Keluarga & Sosial', wallet_name: 'BSI AWAK', amount: 500000, notes: 'Rutin bulanan' },
+  { id: 'tpl-5', title: 'Paket Internet & Listrik', type: 'expense', category: 'Hunian & Utilitas', wallet_name: 'SeaBank', amount: 250000, notes: 'Tagihan rutin' },
+];
 
 function loadLocal(key, fallback) {
   try {
@@ -51,8 +72,17 @@ export function FinanceProvider({ children }) {
   const [eventExpenses, setEventExpenses] = useState(() =>
     loadLocal(STORAGE_KEYS.EVENTS, IS_PRODUCTION ? [] : SEED_EVENTS)
   );
+  const [budgets, setBudgets] = useState(() => loadLocal(STORAGE_KEYS.BUDGETS, DEFAULT_BUDGETS));
+  const [templates, setTemplates] = useState(() =>
+    loadLocal(STORAGE_KEYS.TEMPLATES, DEFAULT_TEMPLATES)
+  );
   const [lastPing, setLastPing] = useState(() => loadLocal(STORAGE_KEYS.LAST_PING, null));
   const [syncLoading, setSyncLoading] = useState(false);
+
+  // Toast global (misal untuk notifikasi berhasil login)
+  const [globalToast, setGlobalToast] = useState({ open: false, severity: 'success', msg: '' });
+  const showToast = (msg, severity = 'success') => setGlobalToast({ open: true, severity, msg });
+  const closeToast = () => setGlobalToast((prev) => ({ ...prev, open: false }));
 
   // Restore sesi Supabase otomatis saat reload halaman
   useEffect(() => {
@@ -99,24 +129,16 @@ export function FinanceProvider({ children }) {
     return () => subscription.unsubscribe();
   }, [users]);
 
-  // Cache lokal untuk mode offline/dev
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.TX, JSON.stringify(transactions));
-  }, [transactions]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.WALLETS, JSON.stringify(wallets));
-  }, [wallets]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.INV, JSON.stringify(investments));
-  }, [investments]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(eventExpenses));
-  }, [eventExpenses]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
-  }, [users]);
+  // Cache lokal
+  useEffect(() => { localStorage.setItem(STORAGE_KEYS.TX, JSON.stringify(transactions)); }, [transactions]);
+  useEffect(() => { localStorage.setItem(STORAGE_KEYS.WALLETS, JSON.stringify(wallets)); }, [wallets]);
+  useEffect(() => { localStorage.setItem(STORAGE_KEYS.INV, JSON.stringify(investments)); }, [investments]);
+  useEffect(() => { localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(eventExpenses)); }, [eventExpenses]);
+  useEffect(() => { localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users)); }, [users]);
+  useEffect(() => { localStorage.setItem(STORAGE_KEYS.BUDGETS, JSON.stringify(budgets)); }, [budgets]);
+  useEffect(() => { localStorage.setItem(STORAGE_KEYS.TEMPLATES, JSON.stringify(templates)); }, [templates]);
 
-  // Tarik data terbaru dari Supabase (dengan paginasi agar tidak terpotong limit 1.000 baris)
+  // Tarik data terbaru dari Supabase (dengan paginasi agar tidak terpotong 1.000 baris)
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase || !currentUser) return;
     let active = true;
@@ -207,6 +229,7 @@ export function FinanceProvider({ children }) {
   const loginQuick = (userObj) => {
     setCurrentUser(userObj);
     localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(userObj));
+    showToast(`Selamat datang, ${userObj.name}!`, 'success');
   };
 
   const loginSupabase = async (email, password) => {
@@ -236,7 +259,7 @@ export function FinanceProvider({ children }) {
     localStorage.removeItem(STORAGE_KEYS.USER);
   };
 
-  // --- TRANSAKSI (ADD, UPDATE/EDIT, DELETE, RESTORE/UNDO) ---
+  // --- TRANSAKSI (ADD, SPLIT, UPDATE/EDIT, DELETE, RESTORE/UNDO) ---
   const addTransaction = async (txInput) => {
     const newTx = {
       ...txInput,
@@ -266,7 +289,7 @@ export function FinanceProvider({ children }) {
         .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
     );
     if (isSupabaseConfigured && supabase && mergedTx) {
-      const { error } = await supabase
+      await supabase
         .from('transactions')
         .update({
           date: mergedTx.date,
@@ -279,7 +302,6 @@ export function FinanceProvider({ children }) {
           notes: mergedTx.notes,
         })
         .eq('id', id);
-      if (error) console.error('Gagal update transaksi:', error);
     }
     return mergedTx;
   };
@@ -313,7 +335,21 @@ export function FinanceProvider({ children }) {
     }
   };
 
-  // --- INVESTASI (ADD, UPDATE/EDIT, TOGGLE STATUS, DELETE, RESTORE/UNDO) ---
+  // --- BUDGETING ---
+  const updateBudget = (category, limitAmount) => {
+    setBudgets((prev) => ({ ...prev, [category]: Math.max(0, Number(limitAmount) || 0) }));
+  };
+
+  // --- TEMPLATES (TRANSAKSI RUTIN) ---
+  const addTemplate = (tpl) => {
+    setTemplates((prev) => [...prev, { ...tpl, id: `tpl-${Date.now()}` }]);
+  };
+
+  const deleteTemplate = (id) => {
+    setTemplates((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  // --- INVESTASI (ADD, UPDATE/EDIT, TOGGLE STATUS + CASH-IN SYNC, DELETE, RESTORE) ---
   const addInvestment = async (invInput) => {
     const newInv = { ...invInput, id: invInput.id || `inv-${Date.now()}` };
     setInvestments((prev) => [newInv, ...prev]);
@@ -335,7 +371,7 @@ export function FinanceProvider({ children }) {
       })
     );
     if (isSupabaseConfigured && supabase && mergedInv) {
-      const { error } = await supabase
+      await supabase
         .from('investments')
         .update({
           name: mergedInv.name,
@@ -351,33 +387,73 @@ export function FinanceProvider({ children }) {
           notes: mergedInv.notes || '',
         })
         .eq('id', id);
-      if (error) console.error('Gagal update investasi:', error);
     }
     return mergedInv;
   };
 
-  const updateInvestmentStatus = async (id, status) => {
+  const updateInvestmentStatus = async (id, status, cashInOptions = null) => {
+    const targetInv = investments.find((i) => i.id === id);
     let nextRemaining = 0;
+    let nextProfit = Number(targetInv?.realized_profit) || 0;
+
+    if (status === 'Lunas') {
+      nextRemaining = 0;
+      if (cashInOptions?.profitAmount > 0) {
+        nextProfit += Number(cashInOptions.profitAmount);
+      }
+    } else {
+      nextRemaining =
+        Number(targetInv?.remaining_principal) > 0
+          ? Number(targetInv.remaining_principal)
+          : Number(targetInv?.principal_amount) || 0;
+    }
+
     setInvestments((prev) =>
-      prev.map((i) => {
-        if (i.id !== id) return i;
-        if (status === 'Lunas') {
-          nextRemaining = 0;
-        } else {
-          // Jika dikembalikan ke 'Berjalan' / 'Aktif' dari Lunas, kembalikan sisa modal ke modal awal jika sebelumnya 0
-          nextRemaining =
-            Number(i.remaining_principal) > 0
-              ? Number(i.remaining_principal)
-              : Number(i.principal_amount) || 0;
-        }
-        return { ...i, status, remaining_principal: nextRemaining };
-      })
+      prev.map((i) =>
+        i.id === id
+          ? { ...i, status, remaining_principal: nextRemaining, realized_profit: nextProfit }
+          : i
+      )
     );
+
     if (isSupabaseConfigured && supabase) {
       await supabase
         .from('investments')
-        .update({ status, remaining_principal: nextRemaining })
+        .update({ status, remaining_principal: nextRemaining, realized_profit: nextProfit })
         .eq('id', id);
+    }
+
+    // Fitur 6: Sinkronisasi otomatis pencairan investasi ke Dompet
+    if (status === 'Lunas' && cashInOptions?.recordToWallet && targetInv) {
+      const today = new Date().toISOString().slice(0, 10);
+      const walletName = cashInOptions.walletName || 'BSI AWAK';
+      const principalReturn = Number(cashInOptions.principalReturn) || 0;
+      const profitAmount = Number(cashInOptions.profitAmount) || 0;
+
+      if (principalReturn > 0) {
+        await addTransaction({
+          date: today,
+          title: `Pengembalian Modal: ${targetInv.name}`,
+          type: 'income',
+          category: 'Pengembalian Modal',
+          wallet_name: walletName,
+          to_wallet_name: null,
+          amount: principalReturn,
+          notes: `Pencairan otomatis dari pelunasan investasi`,
+        });
+      }
+      if (profitAmount > 0) {
+        await addTransaction({
+          date: today,
+          title: `Laba Investasi: ${targetInv.name}`,
+          type: 'income',
+          category: 'Laba Investasi/Proyek',
+          wallet_name: walletName,
+          to_wallet_name: null,
+          amount: profitAmount,
+          notes: `Bagi hasil otomatis dari pelunasan investasi`,
+        });
+      }
     }
   };
 
@@ -395,7 +471,7 @@ export function FinanceProvider({ children }) {
     return addInvestment(invObj);
   };
 
-  // --- KEGIATAN (ADD, TOGGLE, DELETE, RESTORE/UNDO) ---
+  // --- KEGIATAN ---
   const addEventExpense = async (evtInput) => {
     const newEvt = { ...evtInput, id: evtInput.id || `evt-${Date.now()}` };
     setEventExpenses((prev) => [newEvt, ...prev]);
@@ -439,12 +515,15 @@ export function FinanceProvider({ children }) {
     setUsers((prev) => [...prev, { ...profile, id: `u-${Date.now()}` }]);
   };
 
-  const importParsedExcelData = async ({
-    transactions: newTx,
-    investments: newInv,
-    eventExpenses: newEvt,
-    detectedWallets,
-  }) => {
+  // --- IMPORT EXCEL & HAPUS DATA IMPORT / RESET ---
+  const importParsedExcelData = async (
+    { transactions: newTx, investments: newInv, eventExpenses: newEvt, detectedWallets },
+    options = { replaceImportedFirst: false }
+  ) => {
+    if (options.replaceImportedFirst) {
+      await clearImportedData();
+    }
+
     setWallets((prev) => {
       const existingNames = new Set(prev.map((w) => w.name));
       const extras = detectedWallets
@@ -460,9 +539,29 @@ export function FinanceProvider({ children }) {
       return [...prev, ...extras];
     });
 
-    setTransactions(newTx);
-    if (newInv.length > 0) setInvestments(newInv);
-    if (newEvt.length > 0) setEventExpenses(newEvt);
+    // Gabungkan dengan transaksi manual user agar tidak hilang
+    setTransactions((prev) => {
+      const manualOnly = prev.filter((t) => t.id?.startsWith('tx-user-'));
+      const map = new Map();
+      newTx.forEach((t) => map.set(t.id, t));
+      manualOnly.forEach((t) => map.set(t.id, t));
+      return Array.from(map.values()).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    });
+
+    if (newInv.length > 0) {
+      setInvestments((prev) => {
+        const map = new Map(prev.map((i) => [i.id, i]));
+        newInv.forEach((i) => map.set(i.id, i));
+        return Array.from(map.values());
+      });
+    }
+    if (newEvt.length > 0) {
+      setEventExpenses((prev) => {
+        const map = new Map(prev.map((e) => [e.id, e]));
+        newEvt.forEach((e) => map.set(e.id, e));
+        return Array.from(map.values());
+      });
+    }
 
     if (isSupabaseConfigured && supabase) {
       for (let i = 0; i < newTx.length; i += 200) {
@@ -470,6 +569,36 @@ export function FinanceProvider({ children }) {
       }
       if (newInv.length > 0) await supabase.from('investments').upsert(newInv);
       if (newEvt.length > 0) await supabase.from('event_expenses').upsert(newEvt);
+    }
+  };
+
+  /**
+   * Menghapus HANYA data hasil import Excel (menjaga transaksi manual yg diinput di web)
+   */
+  const clearImportedData = async () => {
+    setTransactions((prev) => prev.filter((t) => t.id?.startsWith('tx-user-')));
+    setInvestments((prev) => prev.filter((i) => !i.notes?.includes('Diimpor dari sheet')));
+    setEventExpenses((prev) => prev.filter((e) => !e.notes?.includes('Diimpor dari sheet')));
+
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('transactions').delete().not('id', 'like', 'tx-user-%');
+      await supabase.from('investments').delete().like('notes', 'Diimpor dari sheet%');
+      await supabase.from('event_expenses').delete().like('notes', 'Diimpor dari sheet%');
+    }
+  };
+
+  /**
+   * Reset total seluruh transaksi, investasi, dan kegiatan (jika ingin mulai bersih dari nol)
+   */
+  const clearAllFinancialData = async () => {
+    setTransactions([]);
+    setInvestments([]);
+    setEventExpenses([]);
+
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('transactions').delete().neq('id', '');
+      await supabase.from('investments').delete().neq('id', '');
+      await supabase.from('event_expenses').delete().neq('id', '');
     }
   };
 
@@ -491,9 +620,14 @@ export function FinanceProvider({ children }) {
         transactions: visibleTransactions,
         investments,
         eventExpenses,
+        budgets,
+        templates,
         lastPing,
         syncLoading,
         isSupabaseConfigured,
+        globalToast,
+        showToast,
+        closeToast,
         loginQuick,
         loginSupabase,
         logout,
@@ -502,6 +636,9 @@ export function FinanceProvider({ children }) {
         deleteTransaction,
         restoreTransaction,
         reconcileWallet,
+        updateBudget,
+        addTemplate,
+        deleteTemplate,
         addInvestment,
         updateInvestment,
         updateInvestmentStatus,
@@ -513,6 +650,8 @@ export function FinanceProvider({ children }) {
         restoreEventExpense,
         addUserProfile,
         importParsedExcelData,
+        clearImportedData,
+        clearAllFinancialData,
         triggerKeepAlive,
       }}
     >

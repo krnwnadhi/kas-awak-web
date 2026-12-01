@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   AppBar,
   Box,
@@ -25,6 +25,7 @@ import {
 import MenuIcon from '@mui/icons-material/Menu';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
+import PieChartIcon from '@mui/icons-material/PieChart';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import EventNoteIcon from '@mui/icons-material/EventNote';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
@@ -33,21 +34,48 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import BoltIcon from '@mui/icons-material/Bolt';
 import DarkModeIcon from '@mui/icons-material/DarkMode';
 import LightModeIcon from '@mui/icons-material/LightMode';
+import DownloadIcon from '@mui/icons-material/Download';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import { useFinance } from '../context/FinanceContext';
 import { useThemeMode } from '../context/ThemeModeContext';
 import { IS_PRODUCTION, APP_ENV } from '../config/env';
 
-const DRAWER_WIDTH = 244;
+const DRAWER_WIDTH = 248;
 
 export default function LayoutShell({ activeTab, onChangeTab, children }) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
-  const { currentUser, logout, triggerKeepAlive, lastPing, isSupabaseConfigured } = useFinance();
+  const {
+    currentUser,
+    logout,
+    triggerKeepAlive,
+    lastPing,
+    isSupabaseConfigured,
+    globalToast,
+    closeToast,
+  } = useFinance();
   const { mode, toggleMode } = useThemeMode();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pinging, setPinging] = useState(false);
   const [snack, setSnack] = useState({ open: false, severity: 'success', msg: '' });
+  const [installPrompt, setInstallPrompt] = useState(null);
+
+  // Tangkap event PWA Install (Android / Chrome / Edge)
+  useEffect(() => {
+    const handler = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  const handleInstallPWA = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    if (outcome === 'accepted') setInstallPrompt(null);
+  };
 
   const isAdmin = currentUser?.role === 'admin';
 
@@ -56,6 +84,7 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
     { key: 'transactions', label: 'Transaksi', icon: <ReceiptLongIcon fontSize="small" /> },
     ...(isAdmin
       ? [
+          { key: 'budgets', label: 'Anggaran Bulanan', icon: <PieChartIcon fontSize="small" /> },
           { key: 'investments', label: 'Investasi & Aset', icon: <TrendingUpIcon fontSize="small" /> },
           { key: 'events', label: 'Kegiatan', icon: <EventNoteIcon fontSize="small" /> },
           { key: 'import-export', label: 'Import / Export', icon: <UploadFileIcon fontSize="small" /> },
@@ -81,9 +110,9 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
       <Toolbar sx={{ gap: 1.4, px: 2.2 }}>
         <Box
           sx={{
-            width: 32,
-            height: 32,
-            borderRadius: 2,
+            width: 34,
+            height: 34,
+            borderRadius: '10px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -120,17 +149,17 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
                   py: 0.9,
                   px: 1.4,
                   transition: 'all 150ms ease',
-                  color: selected ? 'text.primary' : 'text.secondary',
+                  color: selected ? 'primary.main' : 'text.secondary',
                   '&.Mui-selected': {
-                    bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.055)',
-                    color: 'text.primary',
-                    '& .MuiListItemIcon-root': { color: 'secondary.main' },
+                    bgcolor: isDark ? 'rgba(20, 184, 166, 0.14)' : 'rgba(15, 118, 110, 0.09)',
+                    color: 'primary.main',
+                    '& .MuiListItemIcon-root': { color: 'primary.main' },
                     '&:hover': {
-                      bgcolor: isDark ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.08)',
+                      bgcolor: isDark ? 'rgba(20, 184, 166, 0.2)' : 'rgba(15, 118, 110, 0.14)',
                     },
                   },
                   '&:hover': {
-                    bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)',
+                    bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15, 23, 42, 0.04)',
                   },
                 }}
               >
@@ -140,7 +169,7 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
                   slotProps={{
                     primary: {
                       fontSize: 13.5,
-                      fontWeight: selected ? 600 : 500,
+                      fontWeight: selected ? 700 : 500,
                     },
                   }}
                 />
@@ -150,6 +179,20 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
         })}
       </List>
 
+      {installPrompt && (
+        <Box sx={{ px: 1.8, pb: 1.5 }}>
+          <Button
+            fullWidth
+            variant="contained"
+            size="small"
+            startIcon={<DownloadIcon sx={{ fontSize: 16 }} />}
+            onClick={handleInstallPWA}
+          >
+            Instal di Layar HP
+          </Button>
+        </Box>
+      )}
+
       <Divider />
       <Box sx={{ p: 1.8 }}>
         <Stack direction="row" spacing={1.2} alignItems="center" mb={1.5}>
@@ -157,12 +200,10 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
             sx={{
               width: 32,
               height: 32,
-              bgcolor: isDark ? 'rgba(255,255,255,0.1)' : '#f4f4f5',
-              color: 'text.primary',
+              bgcolor: isDark ? 'rgba(20, 184, 166, 0.18)' : 'rgba(15, 118, 110, 0.12)',
+              color: 'primary.main',
               fontSize: 13,
               fontWeight: 700,
-              border: '1px solid',
-              borderColor: 'divider',
             }}
           >
             {currentUser?.avatar || 'U'}
@@ -199,7 +240,7 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
         sx={{
           width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
           ml: { md: `${DRAWER_WIDTH}px` },
-          bgcolor: isDark ? 'rgba(9, 9, 11, 0.78)' : 'rgba(250, 250, 250, 0.82)',
+          bgcolor: isDark ? 'rgba(9, 9, 11, 0.8)' : 'rgba(248, 250, 252, 0.85)',
           backdropFilter: 'blur(12px)',
           WebkitBackdropFilter: 'blur(12px)',
           color: 'text.primary',
@@ -252,7 +293,7 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
               title={
                 lastPing
                   ? `Ping terakhir: ${new Date(lastPing).toLocaleString('id-ID')}. Klik untuk menjaga Supabase tetap aktif.`
-                  : 'Klik 1x untuk ping database Supabase (juga berjalan otomatis tiap 3 hari via Vercel Cron).'
+                  : 'Klik 1x untuk ping database Supabase (otomatis juga berjalan tiap 3 hari via Vercel Cron).'
               }
             >
               <Button
@@ -336,12 +377,19 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
         onClose={() => setSnack({ ...snack, open: false })}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       >
-        <Alert
-          severity={snack.severity}
-          variant="filled"
-          onClose={() => setSnack({ ...snack, open: false })}
-        >
+        <Alert severity={snack.severity} variant="filled" onClose={() => setSnack({ ...snack, open: false })}>
           {snack.msg}
+        </Alert>
+      </Snackbar>
+
+      <Snackbar
+        open={globalToast.open}
+        autoHideDuration={3500}
+        onClose={closeToast}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+      >
+        <Alert severity={globalToast.severity} variant="filled" onClose={closeToast}>
+          {globalToast.msg}
         </Alert>
       </Snackbar>
     </Box>

@@ -13,6 +13,7 @@ import {
   InputLabel,
   Button,
   Divider,
+  Alert,
   useTheme,
 } from '@mui/material';
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
@@ -20,6 +21,7 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import SavingsIcon from '@mui/icons-material/Savings';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
+import NotificationsIcon from '@mui/icons-material/Notifications';
 import {
   ResponsiveContainer,
   BarChart,
@@ -35,13 +37,17 @@ import {
 } from 'recharts';
 import { useFinance } from '../context/FinanceContext';
 import { formatRupiah, formatShortRupiah } from '../utils/formatters';
+import { getCategoryStyle } from '../utils/categoryColors';
 import { StaggerItem } from './Motion';
 
-// Palet grafik yang harmonis & terukur (bukan warna pelangi mencolok)
-const PIE_COLORS = ['#0d9488', '#3b82f6', '#6366f1', '#f59e0b', '#10b981', '#64748b', '#ec4899'];
+const PIE_COLORS = ['#0f766e', '#2563eb', '#f59e0b', '#e11d48', '#7c3aed', '#0891b2'];
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
+const MONTHS_FULL = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
 
-function KpiCard({ label, value, subtext, icon, accentColor, badge, index }) {
+function KpiCard({ label, value, subtext, icon, accentColor, iconBg, badge, index }) {
   return (
     <StaggerItem index={index}>
       <Card
@@ -52,19 +58,19 @@ function KpiCard({ label, value, subtext, icon, accentColor, badge, index }) {
       >
         <CardContent sx={{ p: 2.4 }}>
           <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1.5}>
-            <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ letterSpacing: '0.02em' }}>
+            <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ letterSpacing: '0.03em' }}>
               {label}
             </Typography>
             <Box
               sx={{
-                width: 30,
-                height: 30,
-                borderRadius: 1.8,
+                width: 34,
+                height: 34,
+                borderRadius: '10px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                bgcolor: 'action.hover',
-                color: accentColor || 'text.secondary',
+                bgcolor: iconBg,
+                color: accentColor,
               }}
             >
               {icon}
@@ -108,23 +114,54 @@ export default function DashboardView({ onNavigate }) {
   }, [transactions]);
 
   const [selectedYear, setSelectedYear] = useState(availableYears[0] || '2026');
+  const [selectedMonth, setSelectedMonth] = useState('ALL'); // 'ALL' atau '01'..'12'
 
   const yearTx = useMemo(
     () => transactions.filter((t) => t.date?.startsWith(selectedYear)),
     [transactions, selectedYear]
   );
 
+  // Transaksi terfilter (Tahunan atau Bulanan)
+  const periodTx = useMemo(() => {
+    if (selectedMonth === 'ALL') return yearTx;
+    const prefix = `${selectedYear}-${selectedMonth}`;
+    return yearTx.filter((t) => t.date?.startsWith(prefix));
+  }, [yearTx, selectedYear, selectedMonth]);
+
+  // Perbandingan vs bulan sebelumnya (MoM) ketika bulan dipilih
+  const prevMonthStats = useMemo(() => {
+    if (selectedMonth === 'ALL') return null;
+    const mInt = parseInt(selectedMonth, 10);
+    const prevDate = new Date(parseInt(selectedYear, 10), mInt - 2, 1);
+    const prevPrefix = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+    let income = 0;
+    let expense = 0;
+    transactions
+      .filter((t) => t.date?.startsWith(prevPrefix))
+      .forEach((t) => {
+        if (t.type === 'income') income += Number(t.amount) || 0;
+        if (t.type === 'expense') expense += Number(t.amount) || 0;
+      });
+    return { income, expense, label: MONTHS_SHORT[prevDate.getMonth()] };
+  }, [transactions, selectedYear, selectedMonth]);
+
   const stats = useMemo(() => {
     let income = 0;
     let expense = 0;
-    yearTx.forEach((t) => {
+    periodTx.forEach((t) => {
       if (t.type === 'income') income += Number(t.amount) || 0;
       if (t.type === 'expense') expense += Number(t.amount) || 0;
     });
     const surplus = income - expense;
     const savingRate = income > 0 ? Math.round((surplus / income) * 100) : 0;
-    return { income, expense, surplus, savingRate };
-  }, [yearTx]);
+
+    let expenseDeltaPct = null;
+    if (prevMonthStats && prevMonthStats.expense > 0) {
+      expenseDeltaPct = Math.round(((expense - prevMonthStats.expense) / prevMonthStats.expense) * 100);
+    }
+
+    return { income, expense, surplus, savingRate, expenseDeltaPct };
+  }, [periodTx, prevMonthStats]);
 
   const totalWalletBalance = useMemo(
     () => wallets.reduce((acc, w) => acc + (Number(w.currentBalance) || 0), 0),
@@ -138,6 +175,16 @@ export default function DashboardView({ onNavigate }) {
         .reduce((acc, i) => acc + (Number(i.remaining_principal) || 0), 0),
     [investments]
   );
+
+  // Pengingat Jatuh Tempo Investasi (dalam 30 hari ke depan atau sudah lewat)
+  const dueReminders = useMemo(() => {
+    const today = new Date();
+    return investments.filter((inv) => {
+      if (inv.status === 'Lunas' || !inv.due_date) return false;
+      const diffDays = Math.ceil((new Date(inv.due_date) - today) / (1000 * 60 * 60 * 24));
+      return diffDays <= 30;
+    });
+  }, [investments]);
 
   const monthlyChartData = useMemo(() => {
     const arr = MONTHS_SHORT.map((name, idx) => ({
@@ -158,7 +205,7 @@ export default function DashboardView({ onNavigate }) {
 
   const categoryPieData = useMemo(() => {
     const map = {};
-    yearTx
+    periodTx
       .filter((t) => t.type === 'expense')
       .forEach((t) => {
         const cat = t.category || 'Lainnya';
@@ -168,7 +215,12 @@ export default function DashboardView({ onNavigate }) {
       .map(([name, value]) => ({ name, value }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 6);
-  }, [yearTx]);
+  }, [periodTx]);
+
+  const periodLabel =
+    selectedMonth === 'ALL'
+      ? selectedYear
+      : `${MONTHS_SHORT[parseInt(selectedMonth, 10) - 1]} ${selectedYear}`;
 
   const tooltipStyle = {
     backgroundColor: theme.palette.background.paper,
@@ -180,7 +232,7 @@ export default function DashboardView({ onNavigate }) {
 
   return (
     <Stack spacing={3}>
-      {/* Header Ringkas */}
+      {/* Header + Filter Tahun & Bulan */}
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
         justifyContent="space-between"
@@ -192,21 +244,26 @@ export default function DashboardView({ onNavigate }) {
             Ringkasan Keuangan
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Selamat datang kembali, {currentUser?.name?.split(' ')[0]}. Berikut posisi kas periode {selectedYear}.
+            Halo {currentUser?.name?.split(' ')[0]}, berikut posisi kas periode <strong>{periodLabel}</strong>.
           </Typography>
         </Box>
-        <Stack direction="row" spacing={1.2} alignItems="center">
-          <FormControl size="small" sx={{ minWidth: 112 }}>
-            <InputLabel>Periode</InputLabel>
-            <Select
-              value={selectedYear}
-              label="Periode"
-              onChange={(e) => setSelectedYear(e.target.value)}
-            >
-              {availableYears.map((y) => (
-                <MenuItem key={y} value={y}>
-                  {y}
+        <Stack direction="row" spacing={1.2} alignItems="center" flexWrap="wrap">
+          <FormControl size="small" sx={{ minWidth: 135 }}>
+            <InputLabel>Bulan</InputLabel>
+            <Select value={selectedMonth} label="Bulan" onChange={(e) => setSelectedMonth(e.target.value)}>
+              <MenuItem value="ALL">Semua Bulan</MenuItem>
+              {MONTHS_FULL.map((m, idx) => (
+                <MenuItem key={m} value={String(idx + 1).padStart(2, '0')}>
+                  {m}
                 </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <FormControl size="small" sx={{ minWidth: 100 }}>
+            <InputLabel>Tahun</InputLabel>
+            <Select value={selectedYear} label="Tahun" onChange={(e) => setSelectedYear(e.target.value)}>
+              {availableYears.map((y) => (
+                <MenuItem key={y} value={y}>{y}</MenuItem>
               ))}
             </Select>
           </FormControl>
@@ -218,13 +275,30 @@ export default function DashboardView({ onNavigate }) {
               onClick={() => onNavigate('import-export')}
               sx={{ py: 0.9 }}
             >
-              Import Excel
+              Excel
             </Button>
           )}
         </Stack>
       </Stack>
 
-      {/* KPI Grid (Minimalist & Balanced) */}
+      {/* Banner Pengingat Jatuh Tempo Investasi */}
+      {currentUser?.role === 'admin' && dueReminders.length > 0 && (
+        <Alert
+          severity="warning"
+          icon={<NotificationsIcon fontSize="small" />}
+          action={
+            <Button color="inherit" size="small" onClick={() => onNavigate('investments')}>
+              Cek Investasi
+            </Button>
+          }
+          sx={{ borderRadius: 2.5 }}
+        >
+          <strong>Pengingat Jatuh Tempo:</strong>{' '}
+          {dueReminders.map((r) => `${r.name} (tempo ${r.due_date})`).join(', ')}.
+        </Alert>
+      )}
+
+      {/* KPI Grid dengan Soft Color Accents */}
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <KpiCard
@@ -236,30 +310,48 @@ export default function DashboardView({ onNavigate }) {
                 ? `+ Aset aktif ${formatShortRupiah(totalActiveInvestments)}`
                 : `${wallets.length} dompet aktif`
             }
-            icon={<AccountBalanceIcon sx={{ fontSize: 17 }} />}
-            accentColor="text.primary"
+            icon={<AccountBalanceIcon sx={{ fontSize: 18 }} />}
+            accentColor="primary.main"
+            iconBg={isDark ? 'rgba(20, 184, 166, 0.16)' : 'rgba(15, 118, 110, 0.1)'}
           />
         </Grid>
 
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <KpiCard
             index={1}
-            label={`PEMASUKAN (${selectedYear})`}
+            label={`PEMASUKAN (${periodLabel})`}
             value={formatRupiah(stats.income)}
-            subtext={`${yearTx.filter((t) => t.type === 'income').length} transaksi masuk`}
-            icon={<ArrowUpwardIcon sx={{ fontSize: 17 }} />}
+            subtext={`${periodTx.filter((t) => t.type === 'income').length} transaksi masuk`}
+            icon={<ArrowUpwardIcon sx={{ fontSize: 18 }} />}
             accentColor="success.main"
+            iconBg={isDark ? 'rgba(52, 211, 153, 0.16)' : 'rgba(5, 150, 105, 0.1)'}
           />
         </Grid>
 
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <KpiCard
             index={2}
-            label={`PENGELUARAN (${selectedYear})`}
+            label={`PENGELUARAN (${periodLabel})`}
             value={formatRupiah(stats.expense)}
-            subtext={`${yearTx.filter((t) => t.type === 'expense').length} transaksi keluar`}
-            icon={<ArrowDownwardIcon sx={{ fontSize: 17 }} />}
+            subtext={
+              prevMonthStats
+                ? `vs ${prevMonthStats.label}: ${formatShortRupiah(prevMonthStats.expense)}`
+                : `${periodTx.filter((t) => t.type === 'expense').length} transaksi keluar`
+            }
+            icon={<ArrowDownwardIcon sx={{ fontSize: 18 }} />}
             accentColor="error.main"
+            iconBg={isDark ? 'rgba(251, 113, 133, 0.16)' : 'rgba(225, 29, 72, 0.1)'}
+            badge={
+              stats.expenseDeltaPct !== null ? (
+                <Chip
+                  size="small"
+                  label={`${stats.expenseDeltaPct > 0 ? '+' : ''}${stats.expenseDeltaPct}%`}
+                  color={stats.expenseDeltaPct > 0 ? 'error' : 'success'}
+                  variant="outlined"
+                  sx={{ height: 20, fontSize: 10.5, fontWeight: 700 }}
+                />
+              ) : null
+            }
           />
         </Grid>
 
@@ -269,8 +361,9 @@ export default function DashboardView({ onNavigate }) {
             label="SURPLUS BERSIH"
             value={formatRupiah(stats.surplus)}
             subtext="Rasio tabungan"
-            icon={<SavingsIcon sx={{ fontSize: 17 }} />}
+            icon={<SavingsIcon sx={{ fontSize: 18 }} />}
             accentColor={stats.surplus >= 0 ? 'secondary.main' : 'error.main'}
+            iconBg={isDark ? 'rgba(96, 165, 250, 0.16)' : 'rgba(37, 99, 235, 0.1)'}
             badge={
               <Chip
                 size="small"
@@ -284,14 +377,14 @@ export default function DashboardView({ onNavigate }) {
         </Grid>
       </Grid>
 
-      {/* Posisi Saldo per Dompet (Clean Hairline Tiles + Tiny Indicator Dot) */}
+      {/* Dompet & Rekening */}
       <StaggerItem index={4}>
         <Card>
           <CardContent sx={{ p: 2.5 }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
               <Typography variant="h6">Dompet & Rekening</Typography>
               <Typography variant="caption" color="text.secondary">
-                {wallets.length} akun tercatat
+                {wallets.length} akun aktif
               </Typography>
             </Stack>
             <Grid container spacing={1.5}>
@@ -306,7 +399,7 @@ export default function DashboardView({ onNavigate }) {
                       bgcolor: isDark ? 'rgba(255,255,255,0.02)' : '#fcfcfd',
                       transition: 'border-color 160ms ease, transform 160ms ease',
                       '&:hover': {
-                        borderColor: isDark ? 'rgba(255,255,255,0.2)' : '#a1a1aa',
+                        borderColor: w.color || 'primary.main',
                         transform: 'translateY(-1px)',
                       },
                     }}
@@ -314,10 +407,10 @@ export default function DashboardView({ onNavigate }) {
                     <Stack direction="row" alignItems="center" spacing={0.8} mb={0.5}>
                       <Box
                         sx={{
-                          width: 7,
-                          height: 7,
+                          width: 8,
+                          height: 8,
                           borderRadius: '50%',
-                          bgcolor: w.color || '#0d9488',
+                          bgcolor: w.color || '#0f766e',
                           flexShrink: 0,
                         }}
                       />
@@ -345,7 +438,7 @@ export default function DashboardView({ onNavigate }) {
         </Card>
       </StaggerItem>
 
-      {/* Grafik Arus Kas & Kategori */}
+      {/* Grafik Arus Kas & Kategori (Dengan kontras warna Emerald vs Rose lembut) */}
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, lg: 8 }}>
           <StaggerItem index={5}>
@@ -360,7 +453,7 @@ export default function DashboardView({ onNavigate }) {
                       <CartesianGrid
                         vertical={false}
                         strokeDasharray="3 3"
-                        stroke={isDark ? 'rgba(255,255,255,0.07)' : '#f4f4f5'}
+                        stroke={isDark ? 'rgba(255,255,255,0.07)' : '#f1f5f9'}
                       />
                       <XAxis
                         dataKey="bulan"
@@ -376,7 +469,7 @@ export default function DashboardView({ onNavigate }) {
                         tick={{ fill: theme.palette.text.secondary, fontSize: 11.5 }}
                       />
                       <Tooltip
-                        cursor={{ fill: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)' }}
+                        cursor={{ fill: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(15,23,42,0.03)' }}
                         contentStyle={tooltipStyle}
                         formatter={(val) => formatRupiah(val)}
                       />
@@ -389,7 +482,7 @@ export default function DashboardView({ onNavigate }) {
                       />
                       <Bar
                         dataKey="Pengeluaran"
-                        fill={isDark ? '#52525b' : '#27272a'}
+                        fill={theme.palette.error.main}
                         radius={[4, 4, 0, 0]}
                         maxBarSize={24}
                       />
@@ -406,11 +499,11 @@ export default function DashboardView({ onNavigate }) {
             <Card sx={{ height: '100%' }}>
               <CardContent sx={{ p: 2.5 }}>
                 <Typography variant="h6" mb={2}>
-                  Proporsi Pengeluaran
+                  Proporsi Pengeluaran ({periodLabel})
                 </Typography>
                 {categoryPieData.length === 0 ? (
                   <Typography variant="body2" color="text.secondary">
-                    Belum ada data pengeluaran pada tahun {selectedYear}.
+                    Belum ada data pengeluaran pada periode {periodLabel}.
                   </Typography>
                 ) : (
                   <Box sx={{ width: '100%', height: 290 }}>
@@ -443,19 +536,19 @@ export default function DashboardView({ onNavigate }) {
         </Grid>
       </Grid>
 
-      {/* Transaksi Terbaru */}
+      {/* Aktivitas Terbaru */}
       <StaggerItem index={7}>
         <Card>
           <CardContent sx={{ p: 2.5 }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1.5}>
               <Typography variant="h6">Aktivitas Terbaru</Typography>
-              <Button size="small" color="inherit" onClick={() => onNavigate('transactions')}>
+              <Button size="small" color="primary" onClick={() => onNavigate('transactions')}>
                 Lihat semua →
               </Button>
             </Stack>
             <Divider />
             <Stack divider={<Divider />}>
-              {transactions.slice(0, 6).map((t) => (
+              {periodTx.slice(0, 6).map((t) => (
                 <Stack
                   key={t.id}
                   direction="row"
@@ -471,24 +564,31 @@ export default function DashboardView({ onNavigate }) {
                   }}
                 >
                   <Box sx={{ minWidth: 0, pr: 2 }}>
-                    <Typography variant="body2" fontWeight={600} noWrap>
-                      {t.title}
-                    </Typography>
+                    <Stack direction="row" spacing={1} alignItems="center" mb={0.3}>
+                      <Typography variant="body2" fontWeight={600} noWrap>
+                        {t.title}
+                      </Typography>
+                      <Chip
+                        label={t.category}
+                        size="small"
+                        sx={{ ...getCategoryStyle(t.category, isDark), height: 20, fontSize: 10.5 }}
+                      />
+                    </Stack>
                     <Typography variant="caption" color="text.secondary" noWrap display="block">
                       {t.date} • {t.wallet_name}
-                      {t.to_wallet_name ? ` → ${t.to_wallet_name}` : ''} • {t.category} • {t.recorded_by}
+                      {t.to_wallet_name ? ` → ${t.to_wallet_name}` : ''} • {t.recorded_by}
                     </Typography>
                   </Box>
                   <Typography
                     className="font-mono-num"
                     variant="body2"
-                    fontWeight={600}
+                    fontWeight={700}
                     sx={{ whiteSpace: 'nowrap' }}
                     color={
                       t.type === 'income'
                         ? 'success.main'
                         : t.type === 'expense'
-                        ? 'text.primary'
+                        ? 'error.main'
                         : 'secondary.main'
                     }
                   >

@@ -3,33 +3,37 @@ import { createTheme } from '@mui/material/styles';
 export function createAppTheme(mode = 'light') {
   const isDark = mode === 'dark';
 
-  const bgDefault = isDark ? '#09090b' : '#fafafa';
-  const bgPaper = isDark ? '#111113' : '#ffffff';
-  const borderHairline = isDark ? 'rgba(255, 255, 255, 0.08)' : '#e4e4e7';
-  const borderHover = isDark ? 'rgba(255, 255, 255, 0.16)' : '#d4d4d8';
-  const textPrimary = isDark ? '#fafafa' : '#09090b';
-  const textSecondary = isDark ? '#a1a1aa' : '#71717a';
+  const bgDefault = isDark ? '#09090b' : '#f8fafc';
+  const bgPaper = isDark ? '#111114' : '#ffffff';
+  const borderHairline = isDark ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0';
+  const borderHover = isDark ? 'rgba(255, 255, 255, 0.16)' : '#cbd5e1';
+  const textPrimary = isDark ? '#f8fafc' : '#0f172a';
+  const textSecondary = isDark ? '#94a3b8' : '#64748b';
 
   return createTheme({
     palette: {
       mode,
       primary: {
-        // Tombol utama elegan (monokrom tajam ala Vercel)
-        main: isDark ? '#fafafa' : '#18181b',
-        contrastText: isDark ? '#09090b' : '#ffffff',
+        // Teal elegan yang hangat & profesional (tidak monoton hitam-putih)
+        main: isDark ? '#14b8a6' : '#0f766e',
+        light: isDark ? '#2dd4bf' : '#14b8a6',
+        dark: isDark ? '#0d9488' : '#115e59',
+        contrastText: isDark ? '#042f2e' : '#ffffff',
       },
       secondary: {
-        // Aksen tunggal (Emerald Teal lembut untuk highlight data)
-        main: isDark ? '#2dd4bf' : '#0d9488',
+        main: isDark ? '#60a5fa' : '#2563eb',
       },
       success: {
         main: isDark ? '#34d399' : '#059669',
       },
       error: {
-        main: isDark ? '#f87171' : '#dc2626',
+        main: isDark ? '#fb7185' : '#e11d48',
       },
       warning: {
         main: isDark ? '#fbbf24' : '#d97706',
+      },
+      info: {
+        main: isDark ? '#38bdf8' : '#0284c7',
       },
       background: {
         default: bgDefault,
@@ -100,7 +104,7 @@ export function createAppTheme(mode = 'light') {
             borderColor: borderHairline,
             '&:hover': {
               borderColor: borderHover,
-              backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)',
+              backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15, 23, 42, 0.03)',
             },
           },
         },
@@ -109,7 +113,7 @@ export function createAppTheme(mode = 'light') {
         styleOverrides: {
           root: {
             borderRadius: 6,
-            fontWeight: 500,
+            fontWeight: 600,
           },
         },
       },
@@ -121,11 +125,11 @@ export function createAppTheme(mode = 'light') {
             paddingBottom: 11,
           },
           head: {
-            fontSize: '0.75rem',
+            fontSize: '0.73rem',
             textTransform: 'uppercase',
-            letterSpacing: '0.04em',
+            letterSpacing: '0.05em',
             color: textSecondary,
-            fontWeight: 600,
+            fontWeight: 700,
           },
         },
       },

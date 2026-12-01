@@ -30,19 +30,28 @@ import {
   Alert,
   Box,
   Tooltip,
+  Switch,
+  FormControlLabel,
+  Divider,
+  useTheme,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import UndoIcon from '@mui/icons-material/Undo';
+import BoltIcon from '@mui/icons-material/Bolt';
 import { useFinance } from '../context/FinanceContext';
 import { formatRupiah, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../utils/formatters';
+import { getCategoryStyle } from '../utils/categoryColors';
 import ConfirmDeleteDialog from './ConfirmDeleteDialog';
 
 export default function TransactionsView() {
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
   const {
     transactions,
     wallets,
+    templates,
     addTransaction,
     updateTransaction,
     deleteTransaction,
@@ -55,9 +64,10 @@ export default function TransactionsView() {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(15);
 
-  // Dialog Tambah / Edit Transaksi (1 dialog reusable)
+  // Form Tambah / Edit + Split Payment
   const [openForm, setOpenForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [useSplit, setUseSplit] = useState(false);
   const [form, setForm] = useState({
     date: new Date().toISOString().slice(0, 10),
     title: '',
@@ -66,10 +76,11 @@ export default function TransactionsView() {
     wallet_name: wallets[0]?.name || 'BSI AWAK',
     to_wallet_name: 'OVO',
     amount: '',
+    wallet_name_2: 'Tunai',
+    amount_2: '',
     notes: '',
   });
 
-  // Konfirmasi Hapus + Undo + Notifikasi Sukses
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [lastDeleted, setLastDeleted] = useState(null);
   const [undoOpen, setUndoOpen] = useState(false);
@@ -91,23 +102,27 @@ export default function TransactionsView() {
     });
   }, [transactions, search, filterType, filterWallet]);
 
-  const handleOpenAdd = () => {
+  const handleOpenAdd = (prefill = null) => {
     setEditingId(null);
+    setUseSplit(false);
     setForm({
       date: new Date().toISOString().slice(0, 10),
-      title: '',
-      type: 'expense',
-      category: 'Makan & Jajan',
-      wallet_name: wallets[0]?.name || 'BSI AWAK',
-      to_wallet_name: 'OVO',
-      amount: '',
-      notes: '',
+      title: prefill?.title || '',
+      type: prefill?.type || 'expense',
+      category: prefill?.category || 'Makan & Jajan',
+      wallet_name: prefill?.wallet_name || wallets[0]?.name || 'BSI AWAK',
+      to_wallet_name: prefill?.to_wallet_name || 'OVO',
+      amount: prefill?.amount ? String(prefill.amount) : '',
+      wallet_name_2: 'Tunai',
+      amount_2: '',
+      notes: prefill?.notes || '',
     });
     setOpenForm(true);
   };
 
   const handleOpenEdit = (tx) => {
     setEditingId(tx.id);
+    setUseSplit(false);
     setForm({
       date: tx.date || new Date().toISOString().slice(0, 10),
       title: tx.title || '',
@@ -116,6 +131,8 @@ export default function TransactionsView() {
       wallet_name: tx.wallet_name || wallets[0]?.name || 'BSI AWAK',
       to_wallet_name: tx.to_wallet_name || 'OVO',
       amount: String(tx.amount ?? ''),
+      wallet_name_2: 'Tunai',
+      amount_2: '',
       notes: tx.notes || '',
     });
     setOpenForm(true);
@@ -123,11 +140,47 @@ export default function TransactionsView() {
 
   const handleSave = async () => {
     if (!form.title || !form.amount) return;
+
+    // Mode Split Payment (2 Dompet sekaligus untuk Pengeluaran baru)
+    if (!editingId && form.type === 'expense' && useSplit && Number(form.amount_2) > 0) {
+      const splitNote = form.notes
+        ? `[Split: ${form.wallet_name} + ${form.wallet_name_2}] ${form.notes}`
+        : `[Split: ${form.wallet_name} + ${form.wallet_name_2}]`;
+
+      await addTransaction({
+        date: form.date,
+        title: `${form.title} (${form.wallet_name})`,
+        type: 'expense',
+        category: form.category,
+        wallet_name: form.wallet_name,
+        to_wallet_name: null,
+        amount: Number(form.amount),
+        notes: splitNote,
+      });
+      await addTransaction({
+        date: form.date,
+        title: `${form.title} (${form.wallet_name_2})`,
+        type: 'expense',
+        category: form.category,
+        wallet_name: form.wallet_name_2,
+        to_wallet_name: null,
+        amount: Number(form.amount_2),
+        notes: splitNote,
+      });
+      setStatusMsg(`Split payment "${form.title}" berhasil dicatat di 2 dompet.`);
+      setOpenForm(false);
+      return;
+    }
+
     const payload = {
-      ...form,
-      amount: Number(form.amount),
+      date: form.date,
+      title: form.title,
+      type: form.type,
       category: form.type === 'transfer' ? 'Mutasi Dompet' : form.category,
+      wallet_name: form.wallet_name,
       to_wallet_name: form.type === 'transfer' ? form.to_wallet_name : null,
+      amount: Number(form.amount),
+      notes: form.notes,
     };
 
     if (editingId) {
@@ -156,13 +209,13 @@ export default function TransactionsView() {
     setLastDeleted(null);
   };
 
-  // Pastikan dompet pada data lama tetap muncul di dropdown meskipun tidak ada di daftar default
   const walletOptions = useMemo(() => {
     const names = new Set(wallets.map((w) => w.name));
     if (form.wallet_name) names.add(form.wallet_name);
     if (form.to_wallet_name) names.add(form.to_wallet_name);
+    if (form.wallet_name_2) names.add(form.wallet_name_2);
     return Array.from(names);
-  }, [wallets, form.wallet_name, form.to_wallet_name]);
+  }, [wallets, form.wallet_name, form.to_wallet_name, form.wallet_name_2]);
 
   const categoryOptions = useMemo(() => {
     const base = form.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
@@ -186,10 +239,41 @@ export default function TransactionsView() {
             {filtered.length.toLocaleString('id-ID')} transaksi ditemukan
           </Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddIcon fontSize="small" />} onClick={handleOpenAdd}>
+        <Button variant="contained" startIcon={<AddIcon fontSize="small" />} onClick={() => handleOpenAdd()}>
           Catat Transaksi
         </Button>
       </Stack>
+
+      {/* Fitur 5: Template Transaksi Rutin 1-Klik */}
+      <Card>
+        <CardContent sx={{ py: 1.6, px: 2.2, '&:last-child': { pb: 1.6 } }}>
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Stack direction="row" spacing={0.5} alignItems="center" mr={0.5}>
+              <BoltIcon sx={{ fontSize: 16, color: 'primary.main' }} />
+              <Typography variant="caption" fontWeight={700} color="text.secondary">
+                CATAT CEPAT RUTIN:
+              </Typography>
+            </Stack>
+            {templates.map((tpl) => (
+              <Chip
+                key={tpl.id}
+                label={`${tpl.title} (${formatRupiah(tpl.amount)})`}
+                size="small"
+                variant="outlined"
+                onClick={() => handleOpenAdd(tpl)}
+                sx={{
+                  cursor: 'pointer',
+                  fontSize: 11.5,
+                  '&:hover': {
+                    borderColor: 'primary.main',
+                    bgcolor: isDark ? 'rgba(20,184,166,0.12)' : 'rgba(15,118,110,0.06)',
+                  },
+                }}
+              />
+            ))}
+          </Stack>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardContent sx={{ p: 2.5 }}>
@@ -281,7 +365,11 @@ export default function TransactionsView() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <Chip label={t.category} size="small" variant="outlined" sx={{ fontSize: 11.5 }} />
+                        <Chip
+                          label={t.category}
+                          size="small"
+                          sx={{ ...getCategoryStyle(t.category, isDark), fontSize: 11, height: 22 }}
+                        />
                       </TableCell>
                       <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 13 }}>
                         {t.wallet_name}
@@ -294,12 +382,12 @@ export default function TransactionsView() {
                         <Typography
                           className="font-mono-num"
                           variant="body2"
-                          fontWeight={600}
+                          fontWeight={700}
                           color={
                             t.type === 'income'
                               ? 'success.main'
                               : t.type === 'expense'
-                              ? 'text.primary'
+                              ? 'error.main'
                               : 'secondary.main'
                           }
                         >
@@ -311,9 +399,9 @@ export default function TransactionsView() {
                         <Tooltip title="Edit transaksi">
                           <IconButton
                             size="small"
-                            color="inherit"
+                            color="primary"
                             onClick={() => handleOpenEdit(t)}
-                            sx={{ opacity: 0.72, '&:hover': { opacity: 1 } }}
+                            sx={{ opacity: 0.78, '&:hover': { opacity: 1 } }}
                           >
                             <EditIcon sx={{ fontSize: 16 }} />
                           </IconButton>
@@ -323,7 +411,7 @@ export default function TransactionsView() {
                             size="small"
                             color="error"
                             onClick={() => setDeleteTarget(t)}
-                            sx={{ opacity: 0.72, '&:hover': { opacity: 1 } }}
+                            sx={{ opacity: 0.78, '&:hover': { opacity: 1 } }}
                           >
                             <DeleteIcon sx={{ fontSize: 16 }} />
                           </IconButton>
@@ -350,7 +438,7 @@ export default function TransactionsView() {
         </CardContent>
       </Card>
 
-      {/* Dialog Tambah / Edit Transaksi */}
+      {/* Dialog Tambah / Edit Transaksi + Split Payment */}
       <Dialog open={openForm} onClose={() => setOpenForm(false)} maxWidth="sm" fullWidth>
         <DialogTitle>{editingId ? 'Edit Transaksi' : 'Catat Transaksi Baru'}</DialogTitle>
         <DialogContent>
@@ -362,6 +450,7 @@ export default function TransactionsView() {
               value={form.type}
               onChange={(_, val) => {
                 if (!val) return;
+                setUseSplit(false);
                 setForm({
                   ...form,
                   type: val,
@@ -369,9 +458,9 @@ export default function TransactionsView() {
                 });
               }}
             >
-              <ToggleButton value="expense">Pengeluaran</ToggleButton>
-              <ToggleButton value="income">Pemasukan</ToggleButton>
-              <ToggleButton value="transfer">Mutasi / Top Up</ToggleButton>
+              <ToggleButton value="expense" color="error">Pengeluaran</ToggleButton>
+              <ToggleButton value="income" color="success">Pemasukan</ToggleButton>
+              <ToggleButton value="transfer" color="secondary">Mutasi / Top Up</ToggleButton>
             </ToggleButtonGroup>
 
             <TextField
@@ -385,39 +474,107 @@ export default function TransactionsView() {
             />
             <TextField
               label="Nama Transaksi"
-              placeholder="Contoh: Susu Arkana, Gaji ASN, Top Up OVO"
+              placeholder="Contoh: Susu Arkana, Gaji ASN, Makan Huma"
               value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
               fullWidth
               size="small"
               required
             />
-            <TextField
-              label="Nominal (Rp)"
-              type="number"
-              value={form.amount}
-              onChange={(e) => setForm({ ...form, amount: e.target.value })}
-              fullWidth
-              size="small"
-              required
-            />
 
-            <FormControl fullWidth size="small">
-              <InputLabel>
-                {form.type === 'transfer' ? 'Dari Dompet' : 'Dompet / Rekening'}
-              </InputLabel>
-              <Select
-                value={form.wallet_name}
-                label={form.type === 'transfer' ? 'Dari Dompet' : 'Dompet / Rekening'}
-                onChange={(e) => setForm({ ...form, wallet_name: e.target.value })}
-              >
-                {walletOptions.map((name) => (
-                  <MenuItem key={name} value={name}>
-                    {name}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+            {/* Fitur 4: Toggle Split Payment 2 Dompet */}
+            {!editingId && form.type === 'expense' && (
+              <FormControlLabel
+                control={
+                  <Switch
+                    size="small"
+                    checked={useSplit}
+                    onChange={(e) => setUseSplit(e.target.checked)}
+                  />
+                }
+                label={
+                  <Typography variant="body2" fontWeight={600}>
+                    Split Payment (Bayar pakai 2 dompet sekaligus)
+                  </Typography>
+                }
+              />
+            )}
+
+            <Grid container spacing={1.5}>
+              <Grid size={{ xs: useSplit ? 6 : 12 }}>
+                <FormControl fullWidth size="small">
+                  <InputLabel>
+                    {form.type === 'transfer'
+                      ? 'Dari Dompet'
+                      : useSplit
+                      ? 'Dompet 1'
+                      : 'Dompet / Rekening'}
+                  </InputLabel>
+                  <Select
+                    value={form.wallet_name}
+                    label={
+                      form.type === 'transfer'
+                        ? 'Dari Dompet'
+                        : useSplit
+                        ? 'Dompet 1'
+                        : 'Dompet / Rekening'
+                    }
+                    onChange={(e) => setForm({ ...form, wallet_name: e.target.value })}
+                  >
+                    {walletOptions.map((name) => (
+                      <MenuItem key={name} value={name}>{name}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Grid>
+              <Grid size={{ xs: useSplit ? 6 : 12 }}>
+                <TextField
+                  label={useSplit ? 'Nominal Dompet 1 (Rp)' : 'Nominal (Rp)'}
+                  type="number"
+                  value={form.amount}
+                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                  fullWidth
+                  size="small"
+                  required
+                />
+              </Grid>
+            </Grid>
+
+            {useSplit && (
+              <>
+                <Grid container spacing={1.5}>
+                  <Grid size={{ xs: 6 }}>
+                    <FormControl fullWidth size="small">
+                      <InputLabel>Dompet 2</InputLabel>
+                      <Select
+                        value={form.wallet_name_2}
+                        label="Dompet 2"
+                        onChange={(e) => setForm({ ...form, wallet_name_2: e.target.value })}
+                      >
+                        {walletOptions.map((name) => (
+                          <MenuItem key={name} value={name}>{name}</MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                  <Grid size={{ xs: 6 }}>
+                    <TextField
+                      label="Nominal Dompet 2 (Rp)"
+                      type="number"
+                      value={form.amount_2}
+                      onChange={(e) => setForm({ ...form, amount_2: e.target.value })}
+                      fullWidth
+                      size="small"
+                      required
+                    />
+                  </Grid>
+                </Grid>
+                <Alert severity="info" sx={{ py: 0.3 }}>
+                  Total gabungan:{' '}
+                  <strong>{formatRupiah((Number(form.amount) || 0) + (Number(form.amount_2) || 0))}</strong>
+                </Alert>
+              </>
+            )}
 
             {form.type === 'transfer' ? (
               <FormControl fullWidth size="small">
@@ -428,9 +585,7 @@ export default function TransactionsView() {
                   onChange={(e) => setForm({ ...form, to_wallet_name: e.target.value })}
                 >
                   {walletOptions.map((name) => (
-                    <MenuItem key={name} value={name}>
-                      {name}
-                    </MenuItem>
+                    <MenuItem key={name} value={name}>{name}</MenuItem>
                   ))}
                 </Select>
               </FormControl>
@@ -443,9 +598,7 @@ export default function TransactionsView() {
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
                 >
                   {categoryOptions.map((c) => (
-                    <MenuItem key={c} value={c}>
-                      {c}
-                    </MenuItem>
+                    <MenuItem key={c} value={c}>{c}</MenuItem>
                   ))}
                 </Select>
               </FormControl>
@@ -463,9 +616,7 @@ export default function TransactionsView() {
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setOpenForm(false)} color="inherit">
-            Batal
-          </Button>
+          <Button onClick={() => setOpenForm(false)} color="inherit">Batal</Button>
           <Button variant="contained" onClick={handleSave}>
             {editingId ? 'Simpan Perubahan' : 'Simpan'}
           </Button>
@@ -485,7 +636,6 @@ export default function TransactionsView() {
         onConfirm={handleConfirmDelete}
       />
 
-      {/* Notifikasi Undo Hapus */}
       <Snackbar
         open={undoOpen}
         autoHideDuration={7000}
@@ -497,13 +647,7 @@ export default function TransactionsView() {
           variant="filled"
           onClose={() => setUndoOpen(false)}
           action={
-            <Button
-              color="inherit"
-              size="small"
-              startIcon={<UndoIcon />}
-              onClick={handleUndo}
-              sx={{ fontWeight: 700 }}
-            >
+            <Button color="inherit" size="small" startIcon={<UndoIcon />} onClick={handleUndo} sx={{ fontWeight: 700 }}>
               UNDO
             </Button>
           }
@@ -512,7 +656,6 @@ export default function TransactionsView() {
         </Alert>
       </Snackbar>
 
-      {/* Notifikasi Sukses Tambah/Edit */}
       <Snackbar
         open={Boolean(statusMsg)}
         autoHideDuration={3500}

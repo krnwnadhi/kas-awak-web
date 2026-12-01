@@ -7,8 +7,8 @@ import LayoutShell from './components/LayoutShell';
 import DashboardView from './components/DashboardView';
 import { PageTransition } from './components/Motion';
 
-// Lazy-load halaman sekunder agar bundle awal ringan & cepat (Vercel React Best Practices)
 const TransactionsView = lazy(() => import('./components/TransactionsView'));
+const BudgetsView = lazy(() => import('./components/BudgetsView'));
 const InvestmentsView = lazy(() => import('./components/InvestmentsView'));
 const EventsView = lazy(() => import('./components/EventsView'));
 const ImportExportView = lazy(() => import('./components/ImportExportView'));
@@ -45,6 +45,7 @@ function MainApp() {
         <Suspense fallback={<ViewFallback />}>
           {activeTab === 'dashboard' && <DashboardView onNavigate={setActiveTab} />}
           {activeTab === 'transactions' && <TransactionsView />}
+          {activeTab === 'budgets' && <BudgetsView />}
           {activeTab === 'investments' && <InvestmentsView />}
           {activeTab === 'events' && <EventsView />}
           {activeTab === 'import-export' && <ImportExportView />}

@@ -19,6 +19,8 @@ import {
   Box,
   Tooltip,
   Divider,
+  Switch,
+  FormControlLabel,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
@@ -34,6 +36,7 @@ import { StaggerItem } from './Motion';
 export default function InvestmentsView() {
   const {
     investments,
+    wallets,
     addInvestment,
     updateInvestment,
     updateInvestmentStatus,
@@ -47,6 +50,15 @@ export default function InvestmentsView() {
   const [lastDeleted, setLastDeleted] = useState(null);
   const [undoOpen, setUndoOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+
+  // Fitur 6: Dialog Konfirmasi Pelunasan + Sinkronisasi ke Dompet
+  const [settleTarget, setSettleTarget] = useState(null);
+  const [settleForm, setSettleForm] = useState({
+    recordToWallet: true,
+    walletName: 'BSI AWAK',
+    principalReturn: '',
+    profitAmount: '0',
+  });
 
   const [form, setForm] = useState({
     name: '',
@@ -129,15 +141,36 @@ export default function InvestmentsView() {
     setEditingId(null);
   };
 
-  const handleToggleLunas = async (inv) => {
-    const isCurrentlyLunas = inv.status === 'Lunas';
-    const nextStatus = isCurrentlyLunas ? 'Berjalan' : 'Lunas';
-    await updateInvestmentStatus(inv.id, nextStatus);
+  const handleClickToggleLunas = async (inv) => {
+    if (inv.status === 'Lunas') {
+      await updateInvestmentStatus(inv.id, 'Berjalan');
+      setStatusMsg(`"${inv.name}" dikembalikan ke status Belum Lunas (Berjalan).`);
+    } else {
+      // Buka dialog opsi pencairan ke Dompet
+      setSettleTarget(inv);
+      setSettleForm({
+        recordToWallet: true,
+        walletName: wallets[0]?.name || 'BSI AWAK',
+        principalReturn: String(inv.remaining_principal || inv.principal_amount || 0),
+        profitAmount: '0',
+      });
+    }
+  };
+
+  const handleConfirmSettle = async () => {
+    if (!settleTarget) return;
+    await updateInvestmentStatus(settleTarget.id, 'Lunas', {
+      recordToWallet: settleForm.recordToWallet,
+      walletName: settleForm.walletName,
+      principalReturn: Number(settleForm.principalReturn) || 0,
+      profitAmount: Number(settleForm.profitAmount) || 0,
+    });
     setStatusMsg(
-      isCurrentlyLunas
-        ? `"${inv.name}" dikembalikan ke status Belum Lunas (Berjalan).`
-        : `"${inv.name}" ditandai Lunas.`
+      settleForm.recordToWallet
+        ? `"${settleTarget.name}" Lunas & pencairan otomatis dicatat ke ${settleForm.walletName}.`
+        : `"${settleTarget.name}" ditandai Lunas.`
     );
+    setSettleTarget(null);
   };
 
   const handleConfirmDelete = async () => {
@@ -171,7 +204,7 @@ export default function InvestmentsView() {
           <Typography variant="h5">Investasi, Proyek & Aset</Typography>
           <Typography variant="body2" color="text.secondary">
             Total Modal/Aset Aktif Berjalan:{' '}
-            <Box component="span" className="font-mono-num" sx={{ fontWeight: 700, color: 'text.primary' }}>
+            <Box component="span" className="font-mono-num" sx={{ fontWeight: 700, color: 'primary.main' }}>
               {formatRupiah(totalModalAktif)}
             </Box>
           </Typography>
@@ -192,6 +225,7 @@ export default function InvestmentsView() {
                       <Chip
                         label={inv.asset_type}
                         size="small"
+                        color="primary"
                         variant="outlined"
                         sx={{ mb: 0.8, height: 22, fontSize: 11 }}
                       />
@@ -209,22 +243,12 @@ export default function InvestmentsView() {
                         sx={{ height: 24, fontWeight: 600 }}
                       />
                       <Tooltip title="Edit investasi/aset">
-                        <IconButton
-                          size="small"
-                          color="inherit"
-                          onClick={() => handleOpenEdit(inv)}
-                          sx={{ opacity: 0.72, '&:hover': { opacity: 1 } }}
-                        >
+                        <IconButton size="small" color="primary" onClick={() => handleOpenEdit(inv)}>
                           <EditIcon sx={{ fontSize: 16 }} />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="Hapus catatan">
-                        <IconButton
-                          size="small"
-                          color="error"
-                          onClick={() => setDeleteTarget(inv)}
-                          sx={{ opacity: 0.72, '&:hover': { opacity: 1 } }}
-                        >
+                        <IconButton size="small" color="error" onClick={() => setDeleteTarget(inv)}>
                           <DeleteIcon sx={{ fontSize: 16 }} />
                         </IconButton>
                       </Tooltip>
@@ -239,22 +263,18 @@ export default function InvestmentsView() {
 
                   <Grid container spacing={1.5} mb={1.8}>
                     <Grid size={{ xs: 6 }}>
-                      <Typography variant="caption" color="text.secondary">
-                        Modal Awal
-                      </Typography>
+                      <Typography variant="caption" color="text.secondary">Modal Awal</Typography>
                       <Typography className="font-mono-num" variant="body1" fontWeight={700}>
                         {formatRupiah(inv.principal_amount)}
                       </Typography>
                     </Grid>
                     <Grid size={{ xs: 6 }}>
-                      <Typography variant="caption" color="text.secondary">
-                        Sisa Modal Aktif
-                      </Typography>
+                      <Typography variant="caption" color="text.secondary">Sisa Modal Aktif</Typography>
                       <Typography
                         className="font-mono-num"
                         variant="body1"
                         fontWeight={700}
-                        color={inv.status === 'Lunas' ? 'success.main' : 'secondary.main'}
+                        color={inv.status === 'Lunas' ? 'success.main' : 'primary.main'}
                       >
                         {formatRupiah(inv.remaining_principal)}
                       </Typography>
@@ -276,7 +296,7 @@ export default function InvestmentsView() {
                         variant="outlined"
                         color="success"
                         startIcon={<CheckCircleIcon sx={{ fontSize: 16 }} />}
-                        onClick={() => handleToggleLunas(inv)}
+                        onClick={() => handleClickToggleLunas(inv)}
                       >
                         Tandai Lunas
                       </Button>
@@ -286,7 +306,7 @@ export default function InvestmentsView() {
                         variant="outlined"
                         color="warning"
                         startIcon={<ReplayIcon sx={{ fontSize: 16 }} />}
-                        onClick={() => handleToggleLunas(inv)}
+                        onClick={() => handleClickToggleLunas(inv)}
                       >
                         Tandai Belum Lunas
                       </Button>
@@ -308,29 +328,78 @@ export default function InvestmentsView() {
         ))}
       </Grid>
 
+      {/* Dialog Pelunasan + Sinkronisasi Pencairan ke Dompet (Fitur 6) */}
+      <Dialog open={Boolean(settleTarget)} onClose={() => setSettleTarget(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Pelunasan Investasi</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} mt={0.5}>
+            <Typography variant="body2" color="text.secondary">
+              Menandai <strong>{settleTarget?.name}</strong> sebagai <strong>Lunas</strong>.
+            </Typography>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={settleForm.recordToWallet}
+                  onChange={(e) => setSettleForm({ ...settleForm, recordToWallet: e.target.checked })}
+                />
+              }
+              label={
+                <Typography variant="body2" fontWeight={600}>
+                  Catat dana cair sebagai Pemasukan di Dompet
+                </Typography>
+              }
+            />
+            {settleForm.recordToWallet && (
+              <>
+                <TextField
+                  select
+                  size="small"
+                  label="Masuk ke Dompet"
+                  value={settleForm.walletName}
+                  onChange={(e) => setSettleForm({ ...settleForm, walletName: e.target.value })}
+                  fullWidth
+                >
+                  {wallets.map((w) => (
+                    <MenuItem key={w.id} value={w.name}>{w.name}</MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  size="small"
+                  type="number"
+                  label="Pengembalian Modal (Rp)"
+                  value={settleForm.principalReturn}
+                  onChange={(e) => setSettleForm({ ...settleForm, principalReturn: e.target.value })}
+                  fullWidth
+                />
+                <TextField
+                  size="small"
+                  type="number"
+                  label="Laba / Bagi Hasil Diterima (Rp)"
+                  value={settleForm.profitAmount}
+                  onChange={(e) => setSettleForm({ ...settleForm, profitAmount: e.target.value })}
+                  fullWidth
+                />
+              </>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setSettleTarget(null)} color="inherit">Batal</Button>
+          <Button variant="contained" color="success" onClick={handleConfirmSettle}>
+            Konfirmasi Lunas
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       {/* Dialog Tambah / Edit Investasi */}
       <Dialog open={openForm} onClose={() => setOpenForm(false)} maxWidth="sm" fullWidth>
         <DialogTitle>{editingId ? 'Edit Investasi / Aset' : 'Tambah Catatan Investasi / Aset'}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} mt={1}>
-            <TextField
-              label="Nama Proyek / Aset"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              size="small"
-              fullWidth
-              required
-            />
+            <TextField label="Nama Proyek / Aset" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} size="small" fullWidth required />
             <Grid container spacing={1.5}>
               <Grid size={{ xs: 6 }}>
-                <TextField
-                  select
-                  label="Jenis"
-                  value={form.asset_type}
-                  onChange={(e) => setForm({ ...form, asset_type: e.target.value })}
-                  size="small"
-                  fullWidth
-                >
+                <TextField select label="Jenis" value={form.asset_type} onChange={(e) => setForm({ ...form, asset_type: e.target.value })} size="small" fullWidth>
                   <MenuItem value="Proyek">Proyek / Bagi Hasil</MenuItem>
                   <MenuItem value="Emas">Emas / Logam Mulia</MenuItem>
                   <MenuItem value="Saham/Usaha">Saham / Usaha</MenuItem>
@@ -338,106 +407,37 @@ export default function InvestmentsView() {
                 </TextField>
               </Grid>
               <Grid size={{ xs: 6 }}>
-                <TextField
-                  select
-                  label="Status"
-                  value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value })}
-                  size="small"
-                  fullWidth
-                >
+                <TextField select label="Status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} size="small" fullWidth>
                   <MenuItem value="Berjalan">Berjalan (Belum Lunas)</MenuItem>
                   <MenuItem value="Aktif">Aktif (Aset Disimpan)</MenuItem>
                   <MenuItem value="Lunas">Lunas</MenuItem>
                 </TextField>
               </Grid>
             </Grid>
-
             <Grid container spacing={1.5}>
               <Grid size={{ xs: 6 }}>
-                <TextField
-                  label="Tanggal Mulai"
-                  type="date"
-                  slotProps={{ inputLabel: { shrink: true } }}
-                  value={form.start_date}
-                  onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-                  size="small"
-                  fullWidth
-                />
+                <TextField label="Tanggal Mulai" type="date" slotProps={{ inputLabel: { shrink: true } }} value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} size="small" fullWidth />
               </Grid>
               <Grid size={{ xs: 6 }}>
-                <TextField
-                  label="Jatuh Tempo (Opsional)"
-                  type="date"
-                  slotProps={{ inputLabel: { shrink: true } }}
-                  value={form.due_date}
-                  onChange={(e) => setForm({ ...form, due_date: e.target.value })}
-                  size="small"
-                  fullWidth
-                />
+                <TextField label="Jatuh Tempo (Opsional)" type="date" slotProps={{ inputLabel: { shrink: true } }} value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} size="small" fullWidth />
               </Grid>
             </Grid>
-
             <Grid container spacing={1.5}>
               <Grid size={{ xs: 6 }}>
-                <TextField
-                  label="Modal Awal (Rp)"
-                  type="number"
-                  value={form.principal_amount}
-                  onChange={(e) => setForm({ ...form, principal_amount: e.target.value })}
-                  size="small"
-                  fullWidth
-                  required
-                />
+                <TextField label="Modal Awal (Rp)" type="number" value={form.principal_amount} onChange={(e) => setForm({ ...form, principal_amount: e.target.value })} size="small" fullWidth required />
               </Grid>
               <Grid size={{ xs: 6 }}>
-                <TextField
-                  label="Sisa Modal Aktif (Rp)"
-                  type="number"
-                  value={form.status === 'Lunas' ? '0' : form.remaining_principal}
-                  disabled={form.status === 'Lunas'}
-                  onChange={(e) => setForm({ ...form, remaining_principal: e.target.value })}
-                  size="small"
-                  fullWidth
-                  helperText={form.status === 'Lunas' ? 'Otomatis Rp 0 saat Lunas' : ''}
-                />
+                <TextField label="Sisa Modal Aktif (Rp)" type="number" value={form.status === 'Lunas' ? '0' : form.remaining_principal} disabled={form.status === 'Lunas'} onChange={(e) => setForm({ ...form, remaining_principal: e.target.value })} size="small" fullWidth />
               </Grid>
             </Grid>
-
-            <TextField
-              label="Laba / Bagi Hasil Terealisasi (Rp)"
-              type="number"
-              value={form.realized_profit}
-              onChange={(e) => setForm({ ...form, realized_profit: e.target.value })}
-              size="small"
-              fullWidth
-            />
-            <TextField
-              label="Info Tempo / Berat Emas"
-              placeholder="Misal: Tempo 3 bulan / 12% atau LM 10 Gr"
-              value={form.unit_info}
-              onChange={(e) => setForm({ ...form, unit_info: e.target.value })}
-              size="small"
-              fullWidth
-            />
-            <TextField
-              label="Catatan Tambahan"
-              value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              size="small"
-              fullWidth
-              multiline
-              rows={2}
-            />
+            <TextField label="Laba / Bagi Hasil Terealisasi (Rp)" type="number" value={form.realized_profit} onChange={(e) => setForm({ ...form, realized_profit: e.target.value })} size="small" fullWidth />
+            <TextField label="Info Tempo / Berat Emas" placeholder="Misal: Tempo 3 bulan / 12% atau LM 10 Gr" value={form.unit_info} onChange={(e) => setForm({ ...form, unit_info: e.target.value })} size="small" fullWidth />
+            <TextField label="Catatan Tambahan" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} size="small" fullWidth multiline rows={2} />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setOpenForm(false)} color="inherit">
-            Batal
-          </Button>
-          <Button variant="contained" onClick={handleSave}>
-            {editingId ? 'Simpan Perubahan' : 'Simpan'}
-          </Button>
+          <Button onClick={() => setOpenForm(false)} color="inherit">Batal</Button>
+          <Button variant="contained" onClick={handleSave}>{editingId ? 'Simpan Perubahan' : 'Simpan'}</Button>
         </DialogActions>
       </Dialog>
 
@@ -450,24 +450,13 @@ export default function InvestmentsView() {
         onConfirm={handleConfirmDelete}
       />
 
-      <Snackbar
-        open={undoOpen}
-        autoHideDuration={7000}
-        onClose={() => setUndoOpen(false)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      >
+      <Snackbar open={undoOpen} autoHideDuration={7000} onClose={() => setUndoOpen(false)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
         <Alert
           severity="info"
           variant="filled"
           onClose={() => setUndoOpen(false)}
           action={
-            <Button
-              color="inherit"
-              size="small"
-              startIcon={<UndoIcon />}
-              onClick={handleUndo}
-              sx={{ fontWeight: 700 }}
-            >
+            <Button color="inherit" size="small" startIcon={<UndoIcon />} onClick={handleUndo} sx={{ fontWeight: 700 }}>
               UNDO
             </Button>
           }
@@ -476,12 +465,7 @@ export default function InvestmentsView() {
         </Alert>
       </Snackbar>
 
-      <Snackbar
-        open={Boolean(statusMsg)}
-        autoHideDuration={3500}
-        onClose={() => setStatusMsg('')}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-      >
+      <Snackbar open={Boolean(statusMsg)} autoHideDuration={4000} onClose={() => setStatusMsg('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}>
         <Alert severity="success" variant="filled" onClose={() => setStatusMsg('')}>
           {statusMsg}
         </Alert>

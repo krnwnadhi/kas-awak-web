@@ -1,0 +1,18 @@
+{
+  "name": "Kas AWAK \u2014 Keuangan Rumah Tangga",
+  "short_name": "Kas AWAK",
+  "description": "Aplikasi pencatatan keuangan rumah tangga Adhi & Atikah",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#0f766e",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

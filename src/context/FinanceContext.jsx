@@ -7,6 +7,7 @@ import {
   SEED_EVENTS,
 } from '../data/seedData';
 import { supabase, isSupabaseConfigured, pingSupabaseKeepAlive } from '../lib/supabaseClient';
+import { IS_PRODUCTION } from '../config/env';
 
 const FinanceContext = createContext(null);
 
@@ -30,16 +31,76 @@ function loadLocal(key, fallback) {
 }
 
 export function FinanceProvider({ children }) {
-  const [currentUser, setCurrentUser] = useState(() => loadLocal(STORAGE_KEYS.USER, null));
+  // Di Production, jangan otomatis pakai cache user lokal tanpa sesi Supabase aktif
+  const [currentUser, setCurrentUser] = useState(() =>
+    IS_PRODUCTION && isSupabaseConfigured ? null : loadLocal(STORAGE_KEYS.USER, null)
+  );
+  const [authChecking, setAuthChecking] = useState(() =>
+    Boolean(isSupabaseConfigured && supabase)
+  );
+
   const [users, setUsers] = useState(() => loadLocal(STORAGE_KEYS.USERS, DEFAULT_USERS));
-  const [wallets, setWallets] = useState(() => loadLocal(STORAGE_KEYS.WALLETS, DEFAULT_WALLETS));
-  const [transactions, setTransactions] = useState(() => loadLocal(STORAGE_KEYS.TX, SEED_TRANSACTIONS));
-  const [investments, setInvestments] = useState(() => loadLocal(STORAGE_KEYS.INV, SEED_INVESTMENTS));
-  const [eventExpenses, setEventExpenses] = useState(() => loadLocal(STORAGE_KEYS.EVENTS, SEED_EVENTS));
+  const [wallets, setWallets] = useState(() =>
+    loadLocal(STORAGE_KEYS.WALLETS, IS_PRODUCTION ? [] : DEFAULT_WALLETS)
+  );
+  const [transactions, setTransactions] = useState(() =>
+    loadLocal(STORAGE_KEYS.TX, IS_PRODUCTION ? [] : SEED_TRANSACTIONS)
+  );
+  const [investments, setInvestments] = useState(() =>
+    loadLocal(STORAGE_KEYS.INV, IS_PRODUCTION ? [] : SEED_INVESTMENTS)
+  );
+  const [eventExpenses, setEventExpenses] = useState(() =>
+    loadLocal(STORAGE_KEYS.EVENTS, IS_PRODUCTION ? [] : SEED_EVENTS)
+  );
   const [lastPing, setLastPing] = useState(() => loadLocal(STORAGE_KEYS.LAST_PING, null));
   const [syncLoading, setSyncLoading] = useState(false);
 
-  // Simpan perubahan ke localStorage sebagai cache offline
+  // Restore sesi Supabase otomatis saat reload halaman
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthChecking(false);
+      return;
+    }
+
+    const mapSupabaseUser = (sbUser) => {
+      if (!sbUser) return null;
+      const email = sbUser.email || '';
+      const matched = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
+      return (
+        matched || {
+          id: sbUser.id,
+          name: sbUser.user_metadata?.full_name || email.split('@')[0],
+          email,
+          role: 'admin',
+          avatar: (email[0] || 'U').toUpperCase(),
+          allowedWallets: ['ALL'],
+        }
+      );
+    };
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user) {
+        setCurrentUser(mapSupabaseUser(session.user));
+      } else if (IS_PRODUCTION) {
+        setCurrentUser(null);
+      }
+      setAuthChecking(false);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        setCurrentUser(mapSupabaseUser(session.user));
+      } else if (IS_PRODUCTION) {
+        setCurrentUser(null);
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, [users]);
+
+  // Cache lokal untuk mode offline/dev
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.TX, JSON.stringify(transactions));
   }, [transactions]);
@@ -56,7 +117,7 @@ export function FinanceProvider({ children }) {
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
   }, [users]);
 
-  // Tarik data dari Supabase jika sudah dikonfigurasi dan user login
+  // Tarik data terbaru dari Supabase
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase || !currentUser) return;
     let active = true;
@@ -86,15 +147,12 @@ export function FinanceProvider({ children }) {
     };
   }, [currentUser]);
 
-  // Hitung saldo berjalan tiap dompet berdasarkan saldo awal + mutasi
   const computedWallets = useMemo(() => {
     const map = {};
     wallets.forEach((w) => {
       map[w.name] = { ...w, currentBalance: Number(w.initial_balance) || 0 };
     });
 
-    // Untuk demo/seed, saldo awal di DEFAULT_WALLETS adalah saldo akhir Nov 2026,
-    // sedangkan transaksi baru yang ditambahkan user (id diawali 'tx-user-') akan mengubah saldo secara live.
     transactions.forEach((t) => {
       if (!t.id?.startsWith('tx-user-')) return;
       const amt = Number(t.amount) || 0;
@@ -113,12 +171,9 @@ export function FinanceProvider({ children }) {
     return Object.values(map);
   }, [wallets, transactions]);
 
-  // Filter dompet & transaksi sesuai Role User (Admin vs Anak)
   const visibleWallets = useMemo(() => {
     if (!currentUser || currentUser.role === 'admin') return computedWallets;
-    return computedWallets.filter((w) =>
-      currentUser.allowedWallets?.includes(w.name)
-    );
+    return computedWallets.filter((w) => currentUser.allowedWallets?.includes(w.name));
   }, [computedWallets, currentUser]);
 
   const visibleTransactions = useMemo(() => {
@@ -134,14 +189,14 @@ export function FinanceProvider({ children }) {
 
   const loginSupabase = async (email, password) => {
     if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase belum dikonfigurasi di file .env');
+      throw new Error('Supabase belum dikonfigurasi pada Environment Variables.');
     }
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw error;
     const matched = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
     const userObj = matched || {
       id: data.user.id,
-      name: email.split('@')[0],
+      name: data.user.user_metadata?.full_name || email.split('@')[0],
       email,
       role: 'admin',
       avatar: email[0].toUpperCase(),
@@ -159,26 +214,37 @@ export function FinanceProvider({ children }) {
     localStorage.removeItem(STORAGE_KEYS.USER);
   };
 
+  // --- TRANSAKSI (ADD, DELETE, RESTORE/UNDO) ---
   const addTransaction = async (txInput) => {
     const newTx = {
       ...txInput,
-      id: `tx-user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      recorded_by: currentUser?.name?.split(' ')[0] || 'Adhi',
+      id: txInput.id || `tx-user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      recorded_by: txInput.recorded_by || currentUser?.name?.split(' ')[0] || 'Adhi',
     };
-    setTransactions((prev) => [newTx, ...prev]);
+    setTransactions((prev) =>
+      [newTx, ...prev].sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+    );
     if (isSupabaseConfigured && supabase) {
-      await supabase.from('transactions').insert([newTx]);
+      await supabase.from('transactions').upsert([newTx]);
     }
     return newTx;
   };
 
   const deleteTransaction = async (id) => {
+    const target = transactions.find((t) => t.id === id);
     setTransactions((prev) => prev.filter((t) => t.id !== id));
     if (isSupabaseConfigured && supabase) {
       await supabase.from('transactions').delete().eq('id', id);
     }
+    return target;
   };
 
+  const restoreTransaction = async (txObj) => {
+    if (!txObj) return;
+    return addTransaction(txObj);
+  };
+
+  // --- DOMPET ---
   const reconcileWallet = async (walletId, actualBalance) => {
     setWallets((prev) =>
       prev.map((w) =>
@@ -193,12 +259,14 @@ export function FinanceProvider({ children }) {
     }
   };
 
+  // --- INVESTASI (ADD, UPDATE, DELETE, RESTORE/UNDO) ---
   const addInvestment = async (invInput) => {
-    const newInv = { ...invInput, id: `inv-${Date.now()}` };
+    const newInv = { ...invInput, id: invInput.id || `inv-${Date.now()}` };
     setInvestments((prev) => [newInv, ...prev]);
     if (isSupabaseConfigured && supabase) {
-      await supabase.from('investments').insert([newInv]);
+      await supabase.from('investments').upsert([newInv]);
     }
+    return newInv;
   };
 
   const updateInvestmentStatus = async (id, status) => {
@@ -214,12 +282,28 @@ export function FinanceProvider({ children }) {
     }
   };
 
+  const deleteInvestment = async (id) => {
+    const target = investments.find((i) => i.id === id);
+    setInvestments((prev) => prev.filter((i) => i.id !== id));
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('investments').delete().eq('id', id);
+    }
+    return target;
+  };
+
+  const restoreInvestment = async (invObj) => {
+    if (!invObj) return;
+    return addInvestment(invObj);
+  };
+
+  // --- KEGIATAN (ADD, TOGGLE, DELETE, RESTORE/UNDO) ---
   const addEventExpense = async (evtInput) => {
-    const newEvt = { ...evtInput, id: `evt-${Date.now()}` };
+    const newEvt = { ...evtInput, id: evtInput.id || `evt-${Date.now()}` };
     setEventExpenses((prev) => [newEvt, ...prev]);
     if (isSupabaseConfigured && supabase) {
-      await supabase.from('event_expenses').insert([newEvt]);
+      await supabase.from('event_expenses').upsert([newEvt]);
     }
+    return newEvt;
   };
 
   const toggleEventStatus = async (id) => {
@@ -238,12 +322,30 @@ export function FinanceProvider({ children }) {
     }
   };
 
+  const deleteEventExpense = async (id) => {
+    const target = eventExpenses.find((e) => e.id === id);
+    setEventExpenses((prev) => prev.filter((e) => e.id !== id));
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('event_expenses').delete().eq('id', id);
+    }
+    return target;
+  };
+
+  const restoreEventExpense = async (evtObj) => {
+    if (!evtObj) return;
+    return addEventExpense(evtObj);
+  };
+
   const addUserProfile = (profile) => {
     setUsers((prev) => [...prev, { ...profile, id: `u-${Date.now()}` }]);
   };
 
-  const importParsedExcelData = async ({ transactions: newTx, investments: newInv, eventExpenses: newEvt, detectedWallets }) => {
-    // Tambahkan dompet baru jika terdeteksi di Excel
+  const importParsedExcelData = async ({
+    transactions: newTx,
+    investments: newInv,
+    eventExpenses: newEvt,
+    detectedWallets,
+  }) => {
     setWallets((prev) => {
       const existingNames = new Set(prev.map((w) => w.name));
       const extras = detectedWallets
@@ -264,7 +366,6 @@ export function FinanceProvider({ children }) {
     if (newEvt.length > 0) setEventExpenses(newEvt);
 
     if (isSupabaseConfigured && supabase) {
-      // Upload batch ke Supabase (potong per 200 baris agar ringan)
       for (let i = 0; i < newTx.length; i += 200) {
         await supabase.from('transactions').upsert(newTx.slice(i, i + 200));
       }
@@ -284,6 +385,7 @@ export function FinanceProvider({ children }) {
     <FinanceContext.Provider
       value={{
         currentUser,
+        authChecking,
         users,
         wallets: visibleWallets,
         allWallets: computedWallets,
@@ -298,11 +400,16 @@ export function FinanceProvider({ children }) {
         logout,
         addTransaction,
         deleteTransaction,
+        restoreTransaction,
         reconcileWallet,
         addInvestment,
         updateInvestmentStatus,
+        deleteInvestment,
+        restoreInvestment,
         addEventExpense,
         toggleEventStatus,
+        deleteEventExpense,
+        restoreEventExpense,
         addUserProfile,
         importParsedExcelData,
         triggerKeepAlive,

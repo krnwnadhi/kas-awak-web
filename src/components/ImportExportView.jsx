@@ -46,8 +46,7 @@ export default function ImportExportView() {
       <Typography variant="h5">Import & Export Excel (.xlsx)</Typography>
 
       <Grid container spacing={2.5}>
-        {/* IMPORT */}
-        <Grid item xs={12} md={6}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Card sx={{ height: '100%' }}>
             <CardContent>
               <Typography variant="h6" mb={1}>
@@ -55,17 +54,18 @@ export default function ImportExportView() {
               </Typography>
               <Typography variant="body2" color="text.secondary" mb={2}>
                 Unggah file <strong>Pemasukan & Pengeluaran AWAK.xlsx</strong>. Sistem akan otomatis membaca
-                seluruh sheet (2023, 2024, 2025, 2026, Adhi, Kompek UI, UPI), menyeragamkan nama dompet
-                (BSI, BSB, SeaBank, Tunai), serta mengelompokkan kategori dan investasi.
+                seluruh sheet (2023–2026, Adhi, Kompek UI, UPI), menyeragamkan nama dompet, serta
+                mengelompokkan kategori dan investasi.
               </Typography>
 
               <Box
                 sx={{
-                  border: '2px dashed #94a3b8',
+                  border: '2px dashed',
+                  borderColor: 'divider',
                   borderRadius: 3,
                   p: 4,
                   textAlign: 'center',
-                  bgcolor: '#f8fafc',
+                  bgcolor: 'action.hover',
                 }}
               >
                 <Button
@@ -99,8 +99,7 @@ export default function ImportExportView() {
           </Card>
         </Grid>
 
-        {/* EXPORT */}
-        <Grid item xs={12} md={6}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Card sx={{ height: '100%' }}>
             <CardContent>
               <Typography variant="h6" mb={1}>
@@ -108,7 +107,7 @@ export default function ImportExportView() {
               </Typography>
               <Typography variant="body2" color="text.secondary" mb={2}>
                 Unduh seluruh data terbaru dalam bentuk file Excel bersih dengan 4 sheet terstruktur
-                (<strong>Transaksi, Dompet, Investasi, Kegiatan</strong>) untuk arsip pribadi atau analisis lanjutan.
+                (<strong>Transaksi, Dompet, Investasi, Kegiatan</strong>).
               </Typography>
               <Divider sx={{ my: 2 }} />
               <Stack spacing={1} mb={3}>

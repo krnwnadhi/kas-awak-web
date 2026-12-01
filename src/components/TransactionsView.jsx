@@ -26,14 +26,19 @@ import {
   ToggleButtonGroup,
   ToggleButton,
   Grid,
+  Snackbar,
+  Alert,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
+import UndoIcon from '@mui/icons-material/Undo';
 import { useFinance } from '../context/FinanceContext';
 import { formatRupiah, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../utils/formatters';
+import ConfirmDeleteDialog from './ConfirmDeleteDialog';
 
 export default function TransactionsView() {
-  const { transactions, wallets, addTransaction, deleteTransaction } = useFinance();
+  const { transactions, wallets, addTransaction, deleteTransaction, restoreTransaction } =
+    useFinance();
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [filterWallet, setFilterWallet] = useState('all');
@@ -51,6 +56,11 @@ export default function TransactionsView() {
     amount: '',
     notes: '',
   });
+
+  // State Konfirmasi Hapus + Undo
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [lastDeleted, setLastDeleted] = useState(null);
+  const [undoOpen, setUndoOpen] = useState(false);
 
   const filtered = useMemo(() => {
     return transactions.filter((t) => {
@@ -80,6 +90,21 @@ export default function TransactionsView() {
     setForm({ ...form, title: '', amount: '', notes: '' });
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const removed = await deleteTransaction(deleteTarget.id);
+    setLastDeleted(removed || deleteTarget);
+    setDeleteTarget(null);
+    setUndoOpen(true);
+  };
+
+  const handleUndo = async () => {
+    if (!lastDeleted) return;
+    await restoreTransaction(lastDeleted);
+    setUndoOpen(false);
+    setLastDeleted(null);
+  };
+
   return (
     <Stack spacing={2.5}>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={2}>
@@ -92,7 +117,7 @@ export default function TransactionsView() {
       <Card>
         <CardContent>
           <Grid container spacing={1.5} mb={2}>
-            <Grid item xs={12} sm={5}>
+            <Grid size={{ xs: 12, sm: 5 }}>
               <TextField
                 fullWidth
                 size="small"
@@ -104,10 +129,14 @@ export default function TransactionsView() {
                 }}
               />
             </Grid>
-            <Grid item xs={6} sm={3.5}>
+            <Grid size={{ xs: 6, sm: 3.5 }}>
               <FormControl fullWidth size="small">
                 <InputLabel>Jenis</InputLabel>
-                <Select value={filterType} label="Jenis" onChange={(e) => setFilterType(e.target.value)}>
+                <Select
+                  value={filterType}
+                  label="Jenis"
+                  onChange={(e) => setFilterType(e.target.value)}
+                >
                   <MenuItem value="all">Semua Jenis</MenuItem>
                   <MenuItem value="income">Pemasukan</MenuItem>
                   <MenuItem value="expense">Pengeluaran</MenuItem>
@@ -115,10 +144,14 @@ export default function TransactionsView() {
                 </Select>
               </FormControl>
             </Grid>
-            <Grid item xs={6} sm={3.5}>
+            <Grid size={{ xs: 6, sm: 3.5 }}>
               <FormControl fullWidth size="small">
                 <InputLabel>Dompet</InputLabel>
-                <Select value={filterWallet} label="Dompet" onChange={(e) => setFilterWallet(e.target.value)}>
+                <Select
+                  value={filterWallet}
+                  label="Dompet"
+                  onChange={(e) => setFilterWallet(e.target.value)}
+                >
                   <MenuItem value="all">Semua Dompet</MenuItem>
                   {wallets.map((w) => (
                     <MenuItem key={w.id} value={w.name}>
@@ -133,7 +166,7 @@ export default function TransactionsView() {
           <TableContainer>
             <Table size="small">
               <TableHead>
-                <TableRow sx={{ bgcolor: '#f8fafc' }}>
+                <TableRow sx={{ bgcolor: 'action.hover' }}>
                   <TableCell><strong>Tanggal</strong></TableCell>
                   <TableCell><strong>Transaksi</strong></TableCell>
                   <TableCell><strong>Kategori</strong></TableCell>
@@ -184,7 +217,11 @@ export default function TransactionsView() {
                         </Typography>
                       </TableCell>
                       <TableCell align="center">
-                        <IconButton size="small" color="error" onClick={() => deleteTransaction(t.id)}>
+                        <IconButton
+                          size="small"
+                          color="error"
+                          onClick={() => setDeleteTarget(t)}
+                        >
                           <DeleteIcon fontSize="small" />
                         </IconButton>
                       </TableCell>
@@ -237,7 +274,7 @@ export default function TransactionsView() {
               type="date"
               value={form.date}
               onChange={(e) => setForm({ ...form, date: e.target.value })}
-              InputLabelProps={{ shrink: true }}
+              slotProps={{ inputLabel: { shrink: true } }}
               fullWidth
               size="small"
             />
@@ -261,7 +298,9 @@ export default function TransactionsView() {
             />
 
             <FormControl fullWidth size="small">
-              <InputLabel>{form.type === 'transfer' ? 'Dari Dompet' : 'Dompet / Rekening'}</InputLabel>
+              <InputLabel>
+                {form.type === 'transfer' ? 'Dari Dompet' : 'Dompet / Rekening'}
+              </InputLabel>
               <Select
                 value={form.wallet_name}
                 label={form.type === 'transfer' ? 'Dari Dompet' : 'Dompet / Rekening'}
@@ -325,6 +364,47 @@ export default function TransactionsView() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* Lapis 1: Dialog Konfirmasi Hapus */}
+      <ConfirmDeleteDialog
+        open={Boolean(deleteTarget)}
+        title="Hapus Transaksi?"
+        itemLabel={deleteTarget?.title}
+        itemDetail={
+          deleteTarget
+            ? `${deleteTarget.date} • ${deleteTarget.wallet_name} • ${formatRupiah(deleteTarget.amount)}`
+            : ''
+        }
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
+
+      {/* Lapis 2: Snackbar Notifikasi + Tombol UNDO */}
+      <Snackbar
+        open={undoOpen}
+        autoHideDuration={7000}
+        onClose={() => setUndoOpen(false)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          severity="info"
+          variant="filled"
+          onClose={() => setUndoOpen(false)}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              startIcon={<UndoIcon />}
+              onClick={handleUndo}
+              sx={{ fontWeight: 800 }}
+            >
+              UNDO
+            </Button>
+          }
+        >
+          Transaksi &ldquo;{lastDeleted?.title}&rdquo; dihapus.
+        </Alert>
+      </Snackbar>
     </Stack>
   );
 }

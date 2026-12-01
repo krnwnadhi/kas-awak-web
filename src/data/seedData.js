@@ -11,7 +11,7 @@ export const DEFAULT_WALLETS = [
 export const DEFAULT_USERS = [
   { id: 'u-adhi', name: 'Adhi Kurniawan', email: 'adhi@adhikurniawan.my.id', role: 'admin', avatar: 'A', allowedWallets: ['ALL'] },
   { id: 'u-atikah', name: 'Atikah', email: 'atikah@adhikurniawan.my.id', role: 'admin', avatar: 'T', allowedWallets: ['ALL'] },
-  { id: 'u-arkana', name: 'Arkana (Contoh Role Anak)', email: 'arkana@adhikurniawan.my.id', role: 'anak', avatar: 'K', allowedWallets: ['BSI Arkana'] },
+  { id: 'u-arkana', name: 'Arkana (Role Anak)', email: 'arkana@adhikurniawan.my.id', role: 'anak', avatar: 'K', allowedWallets: ['BSI Arkana'] },
 ];
 
 export const SEED_TRANSACTIONS = [

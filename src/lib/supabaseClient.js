@@ -13,11 +13,7 @@ export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey)
   : null;
 
-/**
- * 1-Klik Keep-Alive untuk mencegah Supabase Free Tier Auto-Pause
- */
 export async function pingSupabaseKeepAlive() {
-  // Coba lewat Vercel API route dulu jika sudah di-deploy
   try {
     const res = await fetch('/api/keep-alive');
     if (res.ok) {
@@ -25,7 +21,7 @@ export async function pingSupabaseKeepAlive() {
       if (json.ok) return json;
     }
   } catch {
-    // Abaikan saat dev lokal tanpa vercel dev
+    // Fallback untuk lokal
   }
 
   if (!isSupabaseConfigured || !supabase) {

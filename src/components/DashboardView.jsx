@@ -13,6 +13,7 @@ import {
   InputLabel,
   Button,
   Divider,
+  useTheme,
 } from '@mui/material';
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
@@ -39,6 +40,8 @@ const PIE_COLORS = ['#0f766e', '#2563eb', '#ea580c', '#7c3aed', '#16a34a', '#dc2
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
 
 export default function DashboardView({ onNavigate }) {
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
   const { wallets, transactions, investments, currentUser } = useFinance();
 
   const availableYears = useMemo(() => {
@@ -110,10 +113,21 @@ export default function DashboardView({ onNavigate }) {
       .slice(0, 7);
   }, [yearTx]);
 
+  const tooltipStyle = {
+    backgroundColor: theme.palette.background.paper,
+    border: `1px solid ${theme.palette.divider}`,
+    borderRadius: 10,
+    color: theme.palette.text.primary,
+  };
+
   return (
     <Stack spacing={3}>
-      {/* Header Filter */}
-      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={2}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        justifyContent="space-between"
+        alignItems={{ sm: 'center' }}
+        spacing={2}
+      >
         <Box>
           <Typography variant="h5">Halo, {currentUser?.name?.split(' ')[0]} 👋</Typography>
           <Typography variant="body2" color="text.secondary">
@@ -123,7 +137,11 @@ export default function DashboardView({ onNavigate }) {
         <Stack direction="row" spacing={1.5} alignItems="center">
           <FormControl size="small" sx={{ minWidth: 120 }}>
             <InputLabel>Tahun</InputLabel>
-            <Select value={selectedYear} label="Tahun" onChange={(e) => setSelectedYear(e.target.value)}>
+            <Select
+              value={selectedYear}
+              label="Tahun"
+              onChange={(e) => setSelectedYear(e.target.value)}
+            >
               {availableYears.map((y) => (
                 <MenuItem key={y} value={y}>
                   {y}
@@ -143,10 +161,16 @@ export default function DashboardView({ onNavigate }) {
         </Stack>
       </Stack>
 
-      {/* KPI Cards */}
+      {/* KPI Cards (MUI v9 Grid size prop) */}
       <Grid container spacing={2}>
-        <Grid item xs={12} sm={6} lg={3}>
-          <Card sx={{ bgcolor: 'primary.main', color: '#fff' }}>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+          <Card
+            sx={{
+              bgcolor: isDark ? '#0f766e' : 'primary.main',
+              color: '#fff',
+              border: 'none',
+            }}
+          >
             <CardContent>
               <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
                 <Typography variant="body2" sx={{ opacity: 0.9 }}>
@@ -164,7 +188,7 @@ export default function DashboardView({ onNavigate }) {
           </Card>
         </Grid>
 
-        <Grid item xs={12} sm={6} lg={3}>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <Card>
             <CardContent>
               <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
@@ -183,7 +207,7 @@ export default function DashboardView({ onNavigate }) {
           </Card>
         </Grid>
 
-        <Grid item xs={12} sm={6} lg={3}>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <Card>
             <CardContent>
               <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
@@ -202,7 +226,7 @@ export default function DashboardView({ onNavigate }) {
           </Card>
         </Grid>
 
-        <Grid item xs={12} sm={6} lg={3}>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <Card>
             <CardContent>
               <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
@@ -233,14 +257,15 @@ export default function DashboardView({ onNavigate }) {
           </Typography>
           <Grid container spacing={1.5}>
             {wallets.map((w) => (
-              <Grid item xs={6} sm={4} md={3} lg={2.4} key={w.id}>
+              <Grid size={{ xs: 6, sm: 4, md: 3, lg: 2.4 }} key={w.id}>
                 <Box
                   sx={{
                     p: 1.8,
                     borderRadius: 2.5,
-                    border: '1px solid #e2e8f0',
+                    border: '1px solid',
+                    borderColor: 'divider',
                     borderTop: `4px solid ${w.color || '#0f766e'}`,
-                    bgcolor: '#f8fafc',
+                    bgcolor: 'action.hover',
                   }}
                 >
                   <Typography variant="caption" color="text.secondary" fontWeight={600}>
@@ -249,7 +274,7 @@ export default function DashboardView({ onNavigate }) {
                   <Typography variant="subtitle2" fontWeight={800} noWrap>
                     {w.name}
                   </Typography>
-                  <Typography variant="body1" fontWeight={700} color="primary.dark" mt={0.5}>
+                  <Typography variant="body1" fontWeight={700} color="primary.main" mt={0.5}>
                     {formatRupiah(w.currentBalance)}
                   </Typography>
                 </Box>
@@ -261,7 +286,7 @@ export default function DashboardView({ onNavigate }) {
 
       {/* Grafik Arus Kas & Kategori */}
       <Grid container spacing={2}>
-        <Grid item xs={12} lg={8}>
+        <Grid size={{ xs: 12, lg: 8 }}>
           <Card sx={{ height: '100%' }}>
             <CardContent>
               <Typography variant="h6" mb={2}>
@@ -270,13 +295,20 @@ export default function DashboardView({ onNavigate }) {
               <Box sx={{ width: '100%', height: 300 }}>
                 <ResponsiveContainer>
                   <BarChart data={monthlyChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="bulan" />
-                    <YAxis tickFormatter={(v) => formatShortRupiah(v)} width={75} />
-                    <Tooltip formatter={(val) => formatRupiah(val)} />
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke={isDark ? 'rgba(148,163,184,0.18)' : '#e2e8f0'}
+                    />
+                    <XAxis dataKey="bulan" stroke={theme.palette.text.secondary} />
+                    <YAxis
+                      tickFormatter={(v) => formatShortRupiah(v)}
+                      width={75}
+                      stroke={theme.palette.text.secondary}
+                    />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(val) => formatRupiah(val)} />
                     <Legend />
-                    <Bar dataKey="Pemasukan" fill="#15803d" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="Pengeluaran" fill="#dc2626" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Pemasukan" fill={theme.palette.success.main} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Pengeluaran" fill={theme.palette.error.main} radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </Box>
@@ -284,7 +316,7 @@ export default function DashboardView({ onNavigate }) {
           </Card>
         </Grid>
 
-        <Grid item xs={12} lg={4}>
+        <Grid size={{ xs: 12, lg: 4 }}>
           <Card sx={{ height: '100%' }}>
             <CardContent>
               <Typography variant="h6" mb={2}>
@@ -311,7 +343,7 @@ export default function DashboardView({ onNavigate }) {
                           <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(val) => formatRupiah(val)} />
+                      <Tooltip contentStyle={tooltipStyle} formatter={(val) => formatRupiah(val)} />
                       <Legend wrapperStyle={{ fontSize: 12 }} />
                     </PieChart>
                   </ResponsiveContainer>
@@ -347,7 +379,8 @@ export default function DashboardView({ onNavigate }) {
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     {t.date} • {t.wallet_name}
-                    {t.to_wallet_name ? ` → ${t.to_wallet_name}` : ''} • {t.category} • Oleh: {t.recorded_by}
+                    {t.to_wallet_name ? ` → ${t.to_wallet_name}` : ''} • {t.category} • Oleh:{' '}
+                    {t.recorded_by}
                   </Typography>
                 </Box>
                 <Typography
@@ -361,7 +394,8 @@ export default function DashboardView({ onNavigate }) {
                       : 'secondary.main'
                   }
                 >
-                  {t.type === 'income' ? '+' : t.type === 'expense' ? '-' : '⇄'} {formatRupiah(t.amount)}
+                  {t.type === 'income' ? '+' : t.type === 'expense' ? '-' : '⇄'}{' '}
+                  {formatRupiah(t.amount)}
                 </Typography>
               </Stack>
             ))}

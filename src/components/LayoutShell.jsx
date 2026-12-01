@@ -19,6 +19,7 @@ import {
   Alert,
   Divider,
   CircularProgress,
+  Stack,
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import DashboardIcon from '@mui/icons-material/Dashboard';
@@ -29,13 +30,18 @@ import UploadFileIcon from '@mui/icons-material/UploadFile';
 import GroupIcon from '@mui/icons-material/Group';
 import LogoutIcon from '@mui/icons-material/Logout';
 import BoltIcon from '@mui/icons-material/Bolt';
+import DarkModeIcon from '@mui/icons-material/DarkMode';
+import LightModeIcon from '@mui/icons-material/LightMode';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import { useFinance } from '../context/FinanceContext';
+import { useThemeMode } from '../context/ThemeModeContext';
+import { IS_PRODUCTION, APP_ENV } from '../config/env';
 
 const DRAWER_WIDTH = 250;
 
 export default function LayoutShell({ activeTab, onChangeTab, children }) {
   const { currentUser, logout, triggerKeepAlive, lastPing, isSupabaseConfigured } = useFinance();
+  const { mode, toggleMode } = useThemeMode();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pinging, setPinging] = useState(false);
   const [snack, setSnack] = useState({ open: false, severity: 'success', msg: '' });
@@ -98,14 +104,19 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
                   borderRadius: 2.5,
                   '&.Mui-selected': {
                     bgcolor: 'primary.main',
-                    color: '#fff',
-                    '& .MuiListItemIcon-root': { color: '#fff' },
+                    color: (theme) => theme.palette.primary.contrastText,
+                    '& .MuiListItemIcon-root': {
+                      color: (theme) => theme.palette.primary.contrastText,
+                    },
                     '&:hover': { bgcolor: 'primary.dark' },
                   },
                 }}
               >
                 <ListItemIcon sx={{ minWidth: 38 }}>{item.icon}</ListItemIcon>
-                <ListItemText primary={item.label} primaryTypographyProps={{ fontSize: 14, fontWeight: 600 }} />
+                <ListItemText
+                  primary={item.label}
+                  slotProps={{ primary: { fontSize: 14, fontWeight: 600 } }}
+                />
               </ListItemButton>
             </ListItem>
           );
@@ -137,7 +148,7 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
           startIcon={<LogoutIcon />}
           onClick={logout}
         >
-          Keluar / Ganti Akun
+          Keluar
         </Button>
       </Box>
     </Box>
@@ -153,11 +164,12 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
           ml: { md: `${DRAWER_WIDTH}px` },
           bgcolor: 'background.paper',
           color: 'text.primary',
-          borderBottom: '1px solid #e2e8f0',
+          borderBottom: '1px solid',
+          borderColor: 'divider',
         }}
       >
         <Toolbar sx={{ justifyContent: 'space-between', gap: 1 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Stack direction="row" alignItems="center" spacing={1}>
             <IconButton
               color="inherit"
               edge="start"
@@ -169,28 +181,43 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
             <Typography variant="h6" noWrap>
               {navItems.find((n) => n.key === activeTab)?.label || 'Dashboard'}
             </Typography>
-          </Box>
+            {!IS_PRODUCTION && (
+              <Chip
+                label={APP_ENV.toUpperCase()}
+                size="small"
+                color="warning"
+                sx={{ height: 22, fontSize: 11, fontWeight: 700 }}
+              />
+            )}
+          </Stack>
 
-          {/* 1-Klik Keep-Alive Supabase agar tidak auto-pause */}
-          <Tooltip
-            title={
-              lastPing
-                ? `Ping terakhir: ${new Date(lastPing).toLocaleString('id-ID')}. Klik untuk menjaga Supabase tetap aktif.`
-                : 'Klik 1x untuk ping Supabase agar tidak auto-pause (juga berjalan otomatis tiap 3 hari via Vercel Cron).'
-            }
-          >
-            <Button
-              variant="outlined"
-              size="small"
-              color={isSupabaseConfigured ? 'success' : 'primary'}
-              startIcon={pinging ? <CircularProgress size={14} /> : <BoltIcon />}
-              onClick={handleKeepAlive}
-              disabled={pinging}
-              sx={{ whiteSpace: 'nowrap' }}
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Tooltip title={mode === 'dark' ? 'Mode Terang' : 'Mode Gelap'}>
+              <IconButton onClick={toggleMode} color="inherit" size="small">
+                {mode === 'dark' ? <LightModeIcon /> : <DarkModeIcon />}
+              </IconButton>
+            </Tooltip>
+
+            <Tooltip
+              title={
+                lastPing
+                  ? `Ping terakhir: ${new Date(lastPing).toLocaleString('id-ID')}. Klik untuk menjaga Supabase tetap aktif.`
+                  : 'Klik 1x untuk ping Supabase agar tidak auto-pause (juga otomatis tiap 3 hari via Vercel Cron).'
+              }
             >
-              {pinging ? 'Ping...' : isSupabaseConfigured ? 'Keep-Alive DB' : 'Mode Lokal'}
-            </Button>
-          </Tooltip>
+              <Button
+                variant="outlined"
+                size="small"
+                color={isSupabaseConfigured ? 'success' : 'primary'}
+                startIcon={pinging ? <CircularProgress size={14} /> : <BoltIcon />}
+                onClick={handleKeepAlive}
+                disabled={pinging}
+                sx={{ whiteSpace: 'nowrap' }}
+              >
+                {pinging ? 'Ping...' : isSupabaseConfigured ? 'Keep-Alive DB' : 'Mode Lokal'}
+              </Button>
+            </Tooltip>
+          </Stack>
         </Toolbar>
       </AppBar>
 
@@ -211,7 +238,12 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
           variant="permanent"
           sx={{
             display: { xs: 'none', md: 'block' },
-            '& .MuiDrawer-paper': { width: DRAWER_WIDTH, boxSizing: 'border-box', borderRight: '1px solid #e2e8f0' },
+            '& .MuiDrawer-paper': {
+              width: DRAWER_WIDTH,
+              boxSizing: 'border-box',
+              borderRight: '1px solid',
+              borderColor: 'divider',
+            },
           }}
           open
         >
@@ -237,7 +269,11 @@ export default function LayoutShell({ activeTab, onChangeTab, children }) {
         onClose={() => setSnack({ ...snack, open: false })}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       >
-        <Alert severity={snack.severity} variant="filled" onClose={() => setSnack({ ...snack, open: false })}>
+        <Alert
+          severity={snack.severity}
+          variant="filled"
+          onClose={() => setSnack({ ...snack, open: false })}
+        >
           {snack.msg}
         </Alert>
       </Snackbar>

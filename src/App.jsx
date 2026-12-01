@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ThemeProvider, CssBaseline } from '@mui/material';
-import { theme } from './theme';
+import { Box, CircularProgress } from '@mui/material';
+import { ThemeModeProvider } from './context/ThemeModeContext';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import LoginScreen from './components/LoginScreen';
 import LayoutShell from './components/LayoutShell';
@@ -12,8 +12,16 @@ import ImportExportView from './components/ImportExportView';
 import UsersSettingsView from './components/UsersSettingsView';
 
 function MainApp() {
-  const { currentUser } = useFinance();
+  const { currentUser, authChecking } = useFinance();
   const [activeTab, setActiveTab] = useState('dashboard');
+
+  if (authChecking) {
+    return (
+      <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
 
   if (!currentUser) {
     return <LoginScreen />;
@@ -33,11 +41,10 @@ function MainApp() {
 
 export default function App() {
   return (
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
+    <ThemeModeProvider>
       <FinanceProvider>
         <MainApp />
       </FinanceProvider>
-    </ThemeProvider>
+    </ThemeModeProvider>
   );
 }

@@ -16,7 +16,6 @@ function parseExcelDate(val, fallbackYear, fallbackMonth) {
     if (val >= 1 && val <= 31) {
       return `${fallbackYear}-${pad2(fallbackMonth)}-${pad2(Math.floor(val))}`;
     }
-    // Excel serial date
     const parsed = XLSX.SSF.parse_date_code(val);
     if (parsed && parsed.y) {
       return `${parsed.y}-${pad2(parsed.m)}-${pad2(parsed.d)}`;
@@ -27,15 +26,10 @@ function parseExcelDate(val, fallbackYear, fallbackMonth) {
   if (!isNaN(numDay) && numDay >= 1 && numDay <= 31 && s.length <= 2) {
     return `${fallbackYear}-${pad2(fallbackMonth)}-${pad2(numDay)}`;
   }
-  // Format YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
   return `${fallbackYear}-${pad2(fallbackMonth)}-01`;
 }
 
-/**
- * Parser khusus untuk file Pemasukan & Pengeluaran AWAK.xlsx
- * Membaca sheet tahunan (2023-2026), sheet Adhi, serta sheet kegiatan (Kompek UI, UPI)
- */
 export async function parseAwakExcelFile(file) {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
@@ -51,7 +45,6 @@ export async function parseAwakExcelFile(file) {
     const ws = workbook.Sheets[sheetName];
     const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
 
-    // 1. Sheet Buku Kas Tahunan & Pribadi Adhi
     if (yearSheetRegex.test(sheetName.trim())) {
       const isAdhiSheet = sheetName.trim().toLowerCase() === 'adhi';
       const defaultYear = isAdhiSheet ? 2023 : parseInt(sheetName.trim(), 10);
@@ -66,7 +59,6 @@ export async function parseAwakExcelFile(file) {
         const colE = row[4];
         const colF = row[5];
 
-        // Deteksi header bulan: "Bulan Januari 2026" atau "Bulan Februari"
         if (typeof colA === 'string' && colA.toLowerCase().includes('bulan')) {
           const lower = colA.toLowerCase();
           Object.entries(MONTH_MAP).forEach(([mName, mNum]) => {
@@ -77,7 +69,6 @@ export async function parseAwakExcelFile(file) {
           return;
         }
 
-        // Skip header kolom & baris total
         if (!colB) return;
         const title = String(colB).trim();
         if (title.toLowerCase() === 'transaksi') return;
@@ -89,7 +80,6 @@ export async function parseAwakExcelFile(file) {
         const masuk = typeof colD === 'number' ? colD : 0;
         const keluar = typeof colE === 'number' ? colE : 0;
 
-        // Deteksi catatan Investasi/Proyek (contoh: colD = "LUNAS" / "BERJALAN" atau kata kunci proyek/emas)
         const colDStr = typeof colD === 'string' ? colD.trim().toUpperCase() : '';
         if (
           colDStr === 'LUNAS' ||
@@ -113,7 +103,6 @@ export async function parseAwakExcelFile(file) {
         }
 
         if (masuk <= 0 && keluar <= 0) return;
-
         detectedWallets.add(walletName);
 
         if (masuk > 0) {
@@ -157,7 +146,6 @@ export async function parseAwakExcelFile(file) {
         }
       });
     } else {
-      // 2. Sheet Kegiatan / Event (Kompek UI, UPI-11 Agt, Sheet14)
       const eventTitle =
         sheetName.toLowerCase() === 'sheet14' ? 'UPI Bandung (Operasional)' : sheetName;
 
@@ -168,7 +156,6 @@ export async function parseAwakExcelFile(file) {
         const lowerB = b.toLowerCase();
         if (lowerB === 'transaksi' || lowerB.includes('total')) return;
 
-        // Cari nominal di kolom E (idx 4) atau C (idx 2)
         const nominal =
           typeof row[4] === 'number' && row[4] > 0
             ? row[4]
@@ -193,7 +180,6 @@ export async function parseAwakExcelFile(file) {
     }
   });
 
-  // Urutkan transaksi terbaru di atas
   transactions.sort((a, b) => b.date.localeCompare(a.date));
 
   return {
@@ -210,13 +196,9 @@ export async function parseAwakExcelFile(file) {
   };
 }
 
-/**
- * Ekspor seluruh data web ke file Excel (.xlsx) rapi multi-sheet
- */
 export function exportToExcel({ transactions, wallets, investments, eventExpenses }) {
   const wb = XLSX.utils.book_new();
 
-  // Sheet 1: Transaksi
   const txRows = transactions.map((t) => ({
     Tanggal: t.date,
     Transaksi: t.title,
@@ -230,20 +212,16 @@ export function exportToExcel({ transactions, wallets, investments, eventExpense
     Pencatat: t.recorded_by,
     Catatan: t.notes || '',
   }));
-  const wsTx = XLSX.utils.json_to_sheet(txRows);
-  XLSX.utils.book_append_sheet(wb, wsTx, 'Transaksi');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(txRows), 'Transaksi');
 
-  // Sheet 2: Saldo Dompet
   const walletRows = wallets.map((w) => ({
     'Nama Dompet': w.name,
     Pemilik: w.owner,
     Tipe: w.type,
     'Saldo Saat Ini': w.currentBalance ?? w.initial_balance,
   }));
-  const wsWallets = XLSX.utils.json_to_sheet(walletRows);
-  XLSX.utils.book_append_sheet(wb, wsWallets, 'Dompet');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(walletRows), 'Dompet');
 
-  // Sheet 3: Investasi & Aset
   const invRows = investments.map((i) => ({
     'Nama Investasi/Proyek': i.name,
     Jenis: i.asset_type,
@@ -254,10 +232,8 @@ export function exportToExcel({ transactions, wallets, investments, eventExpense
     'Info/Tempo': i.unit_info,
     Status: i.status,
   }));
-  const wsInv = XLSX.utils.json_to_sheet(invRows);
-  XLSX.utils.book_append_sheet(wb, wsInv, 'Investasi');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(invRows), 'Investasi');
 
-  // Sheet 4: Kegiatan & Reimburse
   const evtRows = eventExpenses.map((e) => ({
     Kegiatan: e.event_name,
     Tanggal: e.date,
@@ -268,8 +244,7 @@ export function exportToExcel({ transactions, wallets, investments, eventExpense
     Sumber: e.funding_source,
     Status: e.status,
   }));
-  const wsEvt = XLSX.utils.json_to_sheet(evtRows);
-  XLSX.utils.book_append_sheet(wb, wsEvt, 'Kegiatan');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(evtRows), 'Kegiatan');
 
   const today = new Date().toISOString().slice(0, 10);
   XLSX.writeFile(wb, `Laporan_Kas_AWAK_${today}.xlsx`);

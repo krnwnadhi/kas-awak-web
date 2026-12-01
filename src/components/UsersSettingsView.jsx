@@ -47,8 +47,7 @@ export default function UsersSettingsView() {
       {savedMsg && <Alert severity="success" onClose={() => setSavedMsg('')}>{savedMsg}</Alert>}
 
       <Grid container spacing={2.5}>
-        {/* Rekonsiliasi Saldo */}
-        <Grid item xs={12} md={6}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Card>
             <CardContent>
               <Typography variant="h6" mb={1}>
@@ -79,8 +78,7 @@ export default function UsersSettingsView() {
           </Card>
         </Grid>
 
-        {/* Daftar Akun & Tambah Anggota */}
-        <Grid item xs={12} md={6}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Card>
             <CardContent>
               <Typography variant="h6" mb={1.5}>
@@ -93,7 +91,13 @@ export default function UsersSettingsView() {
                     direction="row"
                     justifyContent="space-between"
                     alignItems="center"
-                    sx={{ p: 1.2, bgcolor: '#f8fafc', borderRadius: 2, border: '1px solid #e2e8f0' }}
+                    sx={{
+                      p: 1.2,
+                      bgcolor: 'action.hover',
+                      borderRadius: 2,
+                      border: '1px solid',
+                      borderColor: 'divider',
+                    }}
                   >
                     <div>
                       <Typography variant="body2" fontWeight={700}>{u.name}</Typography>

@@ -13,15 +13,32 @@ import {
   DialogActions,
   TextField,
   MenuItem,
+  IconButton,
+  Snackbar,
+  Alert,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import DeleteIcon from '@mui/icons-material/Delete';
+import UndoIcon from '@mui/icons-material/Undo';
 import { useFinance } from '../context/FinanceContext';
 import { formatRupiah } from '../utils/formatters';
+import ConfirmDeleteDialog from './ConfirmDeleteDialog';
 
 export default function InvestmentsView() {
-  const { investments, addInvestment, updateInvestmentStatus } = useFinance();
+  const {
+    investments,
+    addInvestment,
+    updateInvestmentStatus,
+    deleteInvestment,
+    restoreInvestment,
+  } = useFinance();
+
   const [open, setOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [lastDeleted, setLastDeleted] = useState(null);
+  const [undoOpen, setUndoOpen] = useState(false);
+
   const [form, setForm] = useState({
     name: '',
     asset_type: 'Proyek',
@@ -45,6 +62,21 @@ export default function InvestmentsView() {
     setForm({ ...form, name: '', principal_amount: '', remaining_principal: '', unit_info: '', notes: '' });
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const removed = await deleteInvestment(deleteTarget.id);
+    setLastDeleted(removed || deleteTarget);
+    setDeleteTarget(null);
+    setUndoOpen(true);
+  };
+
+  const handleUndo = async () => {
+    if (!lastDeleted) return;
+    await restoreInvestment(lastDeleted);
+    setUndoOpen(false);
+    setLastDeleted(null);
+  };
+
   const totalModalAktif = investments
     .filter((i) => i.status !== 'Lunas')
     .reduce((a, b) => a + (Number(b.remaining_principal) || 0), 0);
@@ -65,7 +97,7 @@ export default function InvestmentsView() {
 
       <Grid container spacing={2}>
         {investments.map((inv) => (
-          <Grid item xs={12} md={6} key={inv.id}>
+          <Grid size={{ xs: 12, md: 6 }} key={inv.id}>
             <Card>
               <CardContent>
                 <Stack direction="row" justifyContent="space-between" alignItems="flex-start" mb={1}>
@@ -73,21 +105,32 @@ export default function InvestmentsView() {
                     <Chip label={inv.asset_type} size="small" sx={{ mb: 0.5 }} />
                     <Typography variant="h6">{inv.name}</Typography>
                   </div>
-                  <Chip
-                    label={inv.status}
-                    color={inv.status === 'Lunas' ? 'success' : 'warning'}
-                    size="small"
-                  />
+                  <Stack direction="row" spacing={0.5} alignItems="center">
+                    <Chip
+                      label={inv.status}
+                      color={inv.status === 'Lunas' ? 'success' : 'warning'}
+                      size="small"
+                    />
+                    <IconButton
+                      size="small"
+                      color="error"
+                      onClick={() => setDeleteTarget(inv)}
+                    >
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </Stack>
                 </Stack>
                 <Typography variant="body2" color="text.secondary" mb={1.5}>
                   Mulai: {inv.start_date} {inv.unit_info ? `• ${inv.unit_info}` : ''}
                 </Typography>
                 <Grid container spacing={1} mb={1.5}>
-                  <Grid item xs={6}>
+                  <Grid size={{ xs: 6 }}>
                     <Typography variant="caption" color="text.secondary">Modal Awal</Typography>
-                    <Typography variant="body1" fontWeight={700}>{formatRupiah(inv.principal_amount)}</Typography>
+                    <Typography variant="body1" fontWeight={700}>
+                      {formatRupiah(inv.principal_amount)}
+                    </Typography>
                   </Grid>
-                  <Grid item xs={6}>
+                  <Grid size={{ xs: 6 }}>
                     <Typography variant="caption" color="text.secondary">Sisa Modal Aktif</Typography>
                     <Typography variant="body1" fontWeight={700} color="primary.main">
                       {formatRupiah(inv.remaining_principal)}
@@ -122,7 +165,7 @@ export default function InvestmentsView() {
               <MenuItem value="Saham/Usaha">Saham / Usaha</MenuItem>
               <MenuItem value="Properti">Properti / Tanah</MenuItem>
             </TextField>
-            <TextField label="Tanggal Mulai" type="date" InputLabelProps={{ shrink: true }} value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} size="small" fullWidth />
+            <TextField label="Tanggal Mulai" type="date" slotProps={{ inputLabel: { shrink: true } }} value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} size="small" fullWidth />
             <TextField label="Modal Awal (Rp)" type="number" value={form.principal_amount} onChange={(e) => setForm({ ...form, principal_amount: e.target.value })} size="small" fullWidth />
             <TextField label="Info Tempo / Berat Emas" placeholder="Misal: Tempo 3 bulan / 12% atau LM 10 Gr" value={form.unit_info} onChange={(e) => setForm({ ...form, unit_info: e.target.value })} size="small" fullWidth />
           </Stack>
@@ -132,6 +175,35 @@ export default function InvestmentsView() {
           <Button variant="contained" onClick={handleSave}>Simpan</Button>
         </DialogActions>
       </Dialog>
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteTarget)}
+        title="Hapus Catatan Investasi?"
+        itemLabel={deleteTarget?.name}
+        itemDetail={deleteTarget ? `Modal: ${formatRupiah(deleteTarget.principal_amount)}` : ''}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
+
+      <Snackbar
+        open={undoOpen}
+        autoHideDuration={7000}
+        onClose={() => setUndoOpen(false)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          severity="info"
+          variant="filled"
+          onClose={() => setUndoOpen(false)}
+          action={
+            <Button color="inherit" size="small" startIcon={<UndoIcon />} onClick={handleUndo} sx={{ fontWeight: 800 }}>
+              UNDO
+            </Button>
+          }
+        >
+          Investasi &ldquo;{lastDeleted?.name}&rdquo; dihapus.
+        </Alert>
+      </Snackbar>
     </Stack>
   );
 }
